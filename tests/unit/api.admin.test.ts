@@ -24,6 +24,8 @@ beforeAll(async () => {
     patch: (await import("@/app/api/projects/[id]/route")).PATCH as unknown as H,
     amc: (await import("@/app/api/projects/[id]/amc/route")).PUT as unknown as H,
     visits: (await import("@/app/api/projects/[id]/amc/visits/route")).POST as unknown as H,
+    pilot: (await import("@/app/api/projects/[id]/pilot/route")).PUT as unknown as H,
+    chases: (await import("@/app/api/projects/[id]/pilot/chases/route")).POST as unknown as H,
     approve: (await import("@/app/api/checkins/[id]/approve/route")).POST as unknown as H,
     showcase: (await import("@/app/api/checkins/[id]/showcase/route")).POST as unknown as H,
     feed: (await import("@/app/api/feed/[id]/route")).GET as unknown as H,
@@ -119,6 +121,35 @@ describe("AMC (owner only)", () => {
     expect((await call("amc", post({ token: OWNER, amc: null }, "PUT"), { id: "p-sharma" })).status).toBe(200);
     expect((await getStore().getProject("p-sharma"))!.amc).toBeUndefined();
     expect((await call("amc", post({ token: OWNER, amc }, "PUT"), { id: "ghost" })).status).toBe(404);
+  });
+});
+
+describe("pilot gate (owner only, never on the client page)", () => {
+  it("only the owner can set up a pilot or log chasing counts", async () => {
+    const setup = { startDate: "2026-06-01", weeks: 3, baselineChasesPerWeek: 10 };
+    expect((await call("pilot", post({ token: SHARMA, pilot: setup }, "PUT"), { id: "p-sharma" })).status).toBe(403);
+    expect((await call("pilot", post({ token: "nope", pilot: setup }, "PUT"), { id: "p-sharma" })).status).toBe(401);
+    expect((await call("chases", post({ token: SUP, date: "2026-06-01", count: 1 }), { id: "p-sharma" })).status).toBe(403);
+  });
+
+  it("needs a pilot before logging, validates, and replaces a day's count instead of adding to it", async () => {
+    expect((await call("chases", post({ token: OWNER, date: "2026-06-01", count: 1 }), { id: "p-sharma" })).status).toBe(409);
+    expect((await call("pilot", post({ token: OWNER, pilot: { startDate: "2026-06-01", weeks: 0 } }, "PUT"), { id: "p-sharma" })).status).toBe(400);
+    expect((await call("pilot", post({ token: OWNER, pilot: { startDate: "2026-06-01", weeks: 3, baselineChasesPerWeek: null } }, "PUT"), { id: "p-sharma" })).status).toBe(200);
+    expect((await call("chases", post({ token: OWNER, date: "2026-06-01", count: 3 }), { id: "p-sharma" })).status).toBe(201);
+    expect((await call("chases", post({ token: OWNER, date: "2026-06-01", count: 1, note: "after the update" }), { id: "p-sharma" })).status).toBe(201);
+    expect((await call("chases", post({ token: OWNER, date: "2026-06-02", count: -1 }), { id: "p-sharma" })).status).toBe(400);
+    expect((await call("chases", post({ token: OWNER, date: "2999-01-01", count: 0 }), { id: "p-sharma" })).status).toBe(400);
+    expect((await call("chases", post({ token: OWNER, date: "2026-06-01", count: 1 }), { id: "p-nope" })).status).toBe(404);
+    expect((await getStore().getProject("p-sharma"))?.pilot?.chaseLog).toEqual([{ date: "2026-06-01", count: 1, note: "after the update" }]);
+  });
+
+  it("editing the window or baseline keeps the log; pilot: null removes it", async () => {
+    expect((await call("pilot", post({ token: OWNER, pilot: { startDate: "2026-06-01", weeks: 3, baselineChasesPerWeek: 12.5 } }, "PUT"), { id: "p-sharma" })).status).toBe(200);
+    const p = await getStore().getProject("p-sharma");
+    expect(p?.pilot).toMatchObject({ baselineChasesPerWeek: 12.5, chaseLog: [{ date: "2026-06-01", count: 1 }] });
+    expect((await call("pilot", post({ token: OWNER, pilot: null }, "PUT"), { id: "p-sharma" })).status).toBe(200);
+    expect((await getStore().getProject("p-sharma"))?.pilot).toBeUndefined();
   });
 });
 

@@ -99,3 +99,11 @@ describe("demo photos", () => {
     }
   });
 });
+
+describe("pilot measurement stays owner-only", () => {
+  it("never reaches the client view, even with notes and a baseline set", () => {
+    const p = { ...proj("sharma"), pilot: { startDate: today, weeks: 3, baselineChasesPerWeek: 987.5, chaseLog: [{ date: today, count: 42, note: "PILOT-SECRET-NOTE" }] } };
+    const out = JSON.stringify(buildClientView(input("sharma", { project: p, projects: db.projects.map((x) => (x.id === p.id ? p : x)) })));
+    for (const leak of ["PILOT-SECRET-NOTE", "987.5", "chaseLog", "baseline", "pilot"]) expect(out).not.toContain(leak);
+  });
+});

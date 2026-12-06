@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { addDays, isISODate } from "./dates";
 import { DEFAULT_STAGES } from "./stages";
-import type { Amc, Checkin, ISODate, Project, ShowcasePhoto, Supervisor } from "./types";
+import type { Amc, Checkin, ISODate, PilotSetup, Project, ShowcasePhoto, Supervisor } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; errors: string[] };
 const fail = <T>(errors: string[]): Result<T> => ({ ok: false, errors });
@@ -131,6 +131,38 @@ export function validateVisit(body: unknown, today: ISODate): Result<{ date: ISO
   else if (body.date > addDays(today, 1)) errors.push("Visit date cannot be in the future");
   const note = text(errors, "What was done", body.note, 3, 400);
   return errors.length ? fail(errors) : { ok: true, value: { date: body.date as ISODate, note } };
+}
+
+// ---------- pilot gate (owner-only measurement) -------------------------------------
+
+export const MAX_PILOT_WEEKS = 8;
+
+/** Start date, length and baseline. The chasing log is kept as it is (see validateChaseEntry). */
+export function validatePilotSetup(body: unknown): Result<Omit<PilotSetup, "chaseLog">> {
+  if (!obj(body)) return fail(["Send the pilot settings"]);
+  const errors: string[] = [];
+  if (!isISODate(body.startDate)) errors.push("Pilot start must be a valid date");
+  const weeks = Number(body.weeks);
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > MAX_PILOT_WEEKS) errors.push(`Pilot length must be 1-${MAX_PILOT_WEEKS} weeks`);
+  let baseline: number | null = null;
+  if (body.baselineChasesPerWeek !== null && body.baselineChasesPerWeek !== undefined && body.baselineChasesPerWeek !== "") {
+    baseline = Number(body.baselineChasesPerWeek);
+    if (!Number.isFinite(baseline) || baseline <= 0 || baseline > 500) errors.push("Baseline must be a number of messages per week above 0 (leave it empty until you have counted)");
+    else baseline = Math.round(baseline * 10) / 10;
+  }
+  return errors.length ? fail(errors) : { ok: true, value: { startDate: body.startDate as ISODate, weeks, baselineChasesPerWeek: baseline } };
+}
+
+/** One day's count of client chasing messages. 0 is a real answer ("none today"). */
+export function validateChaseEntry(body: unknown, today: ISODate): Result<{ date: ISODate; count: number; note?: string }> {
+  if (!obj(body)) return fail(["Send JSON"]);
+  const errors: string[] = [];
+  if (!isISODate(body.date)) errors.push("Date must be a valid date");
+  else if (body.date > today) errors.push("Date cannot be in the future");
+  const count = Number(body.count);
+  if (body.count === "" || body.count === null || !Number.isInteger(count) || count < 0 || count > 200) errors.push("Count must be a whole number from 0 to 200");
+  const note = text(errors, "Note", body.note, 0, 200, true);
+  return errors.length ? fail(errors) : { ok: true, value: { date: body.date as ISODate, count, ...(note ? { note } : {}) } };
 }
 
 // ---------- inspiration-feed selection --------------------------------------------

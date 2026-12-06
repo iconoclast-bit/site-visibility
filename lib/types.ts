@@ -23,6 +23,17 @@ export interface Amc {
   visitLog: { date: ISODate; note: string }[]; // completed service visits
 }
 
+/**
+ * Pilot measurement, owner-only (never shown to the client). Lives inside the project's
+ * JSON so both stores keep it with no schema change.
+ */
+export interface PilotSetup {
+  startDate: ISODate; // day 1 of week 1
+  weeks: number; // 3 for the planned pilot
+  baselineChasesPerWeek: number | null; // from the pre-pilot WhatsApp count; null until captured
+  chaseLog: { date: ISODate; count: number; note?: string }[]; // one entry per IST day; 0 is a real answer
+}
+
 export interface Project {
   id: string;
   slug: string;
@@ -35,6 +46,7 @@ export interface Project {
   style?: string; // "Modern minimal" (shown on the feed)
   showcase: boolean; // owner has the client's consent to feature approved photos on the inspiration feed
   amc?: Amc;
+  pilot?: PilotSetup; // INTERNAL
   startDate: ISODate;
   clientToken: string;
   supervisorId: string;
