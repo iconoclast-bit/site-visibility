@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { initialData } from "../bootstrap";
 import type { Checkin, DB, Interest, Project, Studio, Supervisor } from "../types";
-import { ConflictError, NotFoundError, type PhotoBlob, type ShowcaseSelection, type Store } from "./types";
+import { ConflictError, NotFoundError, type DeletedProject, type PhotoBlob, type ShowcaseSelection, type Store } from "./types";
 
 type G = typeof globalThis & { __svLocks?: Map<string, Promise<unknown>>; __svInit?: Map<string, Promise<void>> };
 const g = globalThis as G;
@@ -156,6 +156,34 @@ export class JsonStore implements Store {
       if (!p) throw new NotFoundError("project not found");
       mutate(p);
       return p;
+    });
+  }
+
+  async deleteProject(id: string): Promise<DeletedProject> {
+    return this.mutate(async (db) => {
+      const p = db.projects.find((x) => x.id === id);
+      if (!p) throw new NotFoundError("project not found");
+      const checkins = db.checkins.filter((c) => c.projectId === id).length;
+      db.projects = db.projects.filter((x) => x.id !== id);
+      db.checkins = db.checkins.filter((c) => c.projectId !== id);
+      db.interests = db.interests.filter((i) => i.projectId !== id);
+      for (const s of db.supervisors) s.projectIds = s.projectIds.filter((x) => x !== id);
+      let photos = 0;
+      if (SAFE_NAME.test(id) && !id.includes("..")) {
+        const dir = path.join(this.photosDir, id);
+        photos = (await fs.readdir(dir).catch(() => [])).length;
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+      return { checkins, photos };
+    });
+  }
+
+  async deleteSupervisor(id: string): Promise<void> {
+    return this.mutate((db) => {
+      const s = db.supervisors.find((x) => x.id === id);
+      if (!s) throw new NotFoundError("supervisor not found");
+      if (db.projects.some((p) => p.supervisorId === id)) throw new ConflictError("supervisor still has projects");
+      db.supervisors = db.supervisors.filter((x) => x.id !== id);
     });
   }
 

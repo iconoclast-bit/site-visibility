@@ -937,6 +937,40 @@ async function suite(browser: Browser, backend: Backend, exifJpeg: Buffer) {
     });
   }
 
+  console.log("\nOwner deletes test data");
+  await step("owner deletes a test project (typed confirmation), its links die, then removes its supervisor", async () => {
+    const res = await fetch(`${base}/api/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: OWNER, name: "TEST1", clientName: "Test Client", address: "Test road", locality: "Test", startDate: "2026-07-01", homeType: "2BHK", newSupervisorName: "Test Sup" }) });
+    assert.equal(res.status, 201);
+    const made = (await res.json()) as { id: string; clientToken: string; supervisorToken: string };
+    const before = (await backing.checkins()).length;
+    const { ctx, page } = await newPage(browser, "owner-delete", desktopOpts);
+    await page.goto(`${base}/a/${OWNER}/${made.id}`);
+    await page.locator('[data-testid="delete-open"]').waitFor();
+    await page.click('[data-testid="delete-open"]');
+    assert.ok(await page.isDisabled('[data-testid="delete-submit"]'), "disabled until the name is typed");
+    await page.fill('[data-testid="delete-confirm"]', "TEST");
+    assert.ok(await page.isDisabled('[data-testid="delete-submit"]'), "a partial name is not enough");
+    await page.fill('[data-testid="delete-confirm"]', "TEST1");
+    await page.click('[data-testid="delete-submit"]');
+    await page.locator('[data-testid="deleted-banner"]').waitFor({ timeout: 15_000 });
+    assert.match((await page.textContent('[data-testid="deleted-banner"]')) ?? "", /TEST1 was deleted/);
+    assert.equal(await page.locator('[data-testid="project-test1"]').count(), 0, "gone from the dashboard");
+    assert.equal((await fetch(`${base}/c/${made.clientToken}`)).status, 404, "client link is dead");
+    assert.equal((await fetch(`${base}/a/${OWNER}/${made.id}`)).status, 404, "owner project page is gone");
+    assert.equal((await backing.checkins()).length, before, "no other data touched");
+
+    const row = page.locator('[data-testid="supervisor-row"]', { hasText: "Test Sup" });
+    await row.locator("summary").click();
+    await row.locator('[data-testid="sup-remove"]').click();
+    await row.locator('[data-testid="sup-remove-confirm"]').click();
+    await page.locator('[data-testid="supervisor-row"]', { hasText: "Test Sup" }).waitFor({ state: "detached", timeout: 15_000 });
+    assert.equal((await fetch(`${base}/s/${made.supervisorToken}`)).status, 404, "supervisor link is dead");
+    const ravi = page.locator('[data-testid="supervisor-row"]').first();
+    await ravi.locator("summary").click();
+    assert.equal(await ravi.locator('[data-testid="sup-remove"]').count(), 0, "a supervisor with projects cannot be removed");
+    await ctx.close();
+  });
+
   await step("data integrity: no temp files, every photo present, nothing orphaned", async () => {
     const all = await backing.checkins();
     assert.ok(all.length >= 29, `${all.length} check-ins`);

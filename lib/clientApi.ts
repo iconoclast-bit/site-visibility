@@ -1,7 +1,7 @@
 "use client";
 
 /** Tiny fetch helper for the owner screens: always JSON in/out, never throws. */
-export async function sendJson(url: string, method: "POST" | "PUT" | "PATCH", body: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+export async function sendJson(url: string, method: "POST" | "PUT" | "PATCH" | "DELETE", body: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
   try {
     const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

@@ -124,4 +124,37 @@ describe.each(makers)("Store contract: %s", (_name, make) => {
     expect(await store.addInterest({ ...i, id: "i-3", projectId: "p-sharma" })).toMatchObject({ created: true });
     expect((await store.listInterests()).map((x) => x.id)).toEqual(["i-1", "i-3"]);
   });
+  it("deletes a project with its check-ins, photos, client link and its client's interests", async () => {
+    const sup: Supervisor = { id: "sup-del", name: "Temp", token: "tok-sup-del-00001", projectIds: [] };
+    await store.createSupervisor(sup);
+    const proj: Project = { id: "p-del", slug: "del", name: "TEST1", clientName: "Test", address: "x", locality: "y", homeType: "2BHK", showcase: false, startDate: "2026-07-01", clientToken: "tok-client-del-0001", supervisorId: "sup-del", stages: (await store.getProject("p-verma"))!.stages };
+    await store.createProject(proj);
+    await store.addCheckin(ck("c-del-1", "p-del"), [photo("c-del-1-1.jpg")]);
+    await store.addCheckin(ck("c-del-2", "p-del", { photos: [] }), []);
+    await store.approveCheckin("c-del-2", "m", "2026-06-15T10:00:00Z");
+    await store.addInterest({ id: "i-del", projectId: "p-del", showcaseId: "demo-sc-1", createdAt: "2026-06-15T10:00:00Z" });
+    const othersBefore = (await store.listCheckins()).filter((c) => c.projectId !== "p-del").length;
+    const otherInterests = (await store.listInterests()).filter((i) => i.projectId !== "p-del").map((x) => x.id);
+
+    expect(await store.deleteProject("p-del")).toEqual({ checkins: 2, photos: 1 });
+    expect(await store.getProject("p-del")).toBeNull();
+    expect(await store.getProjectByClientToken("tok-client-del-0001")).toBeNull();
+    expect(await store.listCheckins("p-del")).toEqual([]);
+    expect(await store.getCheckin("c-del-1")).toBeNull();
+    expect(await store.readPhoto("p-del", "c-del-1-1.jpg")).toBeNull();
+    expect((await store.listInterests()).some((i) => i.id === "i-del")).toBe(false);
+    expect((await store.listInterests()).map((x) => x.id)).toEqual(otherInterests); // other clients' interests stay
+    expect((await store.getSupervisor("sup-del"))!.projectIds).toEqual([]);
+    expect((await store.listCheckins()).length).toBe(othersBefore); // nothing else touched
+    expect((await store.listProjects()).map((p) => p.id)).toContain("p-verma");
+    await rejects(store.deleteProject("p-del"), "NOT_FOUND");
+  });
+
+  it("deletes a supervisor only once they have no projects", async () => {
+    await rejects(store.deleteSupervisor("sup-ravi"), "CONFLICT"); // still runs demo projects
+    await store.deleteSupervisor("sup-del");
+    expect(await store.getSupervisor("sup-del")).toBeNull();
+    expect(await store.getSupervisorByToken("tok-sup-del-00001")).toBeNull();
+    await rejects(store.deleteSupervisor("sup-del"), "NOT_FOUND");
+  });
 });
