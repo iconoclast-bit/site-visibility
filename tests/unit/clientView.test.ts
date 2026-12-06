@@ -107,3 +107,39 @@ describe("pilot measurement stays owner-only", () => {
     for (const leak of ["PILOT-SECRET-NOTE", "987.5", "chaseLog", "baseline", "pilot"]) expect(out).not.toContain(leak);
   });
 });
+
+describe("client journey, key dates and gallery", () => {
+  it("journey mirrors the schedule, stage by stage, with plain hold reasons", () => {
+    const p = proj("sharma");
+    const s = computeSchedule(p, db.checkins.filter((c) => c.projectId === p.id && c.review === "approved"), today);
+    const v = view("sharma");
+    expect(v.journey.map((j) => j.id)).toEqual(p.stages.map((st) => st.id));
+    for (const j of v.journey) {
+      const st = s.status[j.id].state;
+      expect(j.state).toBe(st === "not_started" ? "upcoming" : st);
+    }
+    expect(v.journey.find((j) => j.id === "ceiling")).toMatchObject({ state: "blocked", reason: "waiting for material to be delivered" });
+    expect(v.stagesDone).toBe(v.journey.filter((j) => j.state === "done").length);
+    expect(v.stagesTotal).toBe(p.stages.length);
+  });
+  it("days to handover is computed from the forecast, never negative, and null once complete", () => {
+    const v = view("sharma");
+    const p = proj("sharma");
+    const s = computeSchedule(p, db.checkins.filter((c) => c.projectId === p.id && c.review === "approved"), today);
+    expect(v.daysToHandover).toBe(Math.max(0, Math.round((Date.parse(s.forecastEnd) - Date.parse(today)) / 86400000)));
+    const done = view("kapoor");
+    if (done.complete) expect(done.daysToHandover).toBeNull();
+  });
+  it("gallery photos are exactly the approved updates' photos, each tagged with its stage", () => {
+    const v = view("sharma");
+    const photos = v.updates.flatMap((u) => u.photos);
+    expect(v.photoCount).toBe(photos.length);
+    for (const ph of photos) {
+      expect(ph.stageName).toBeTruthy();
+      expect(ph.url).toContain(`t=${DEMO_TOKENS.client("sharma")}`);
+    }
+  });
+  it("each update has an 'ask about this' WhatsApp link naming its date", () => {
+    for (const u of view("sharma").updates) expect(decodeURIComponent(u.askHref)).toContain(u.dateLabel);
+  });
+});

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 export interface GridPhoto { url: string; alt: string }
 
 /** Thumbnail grid with a full-screen viewer (Esc / Close button / arrows). */
-export function PhotoGrid({ photos }: { photos: GridPhoto[] }) {
+export function PhotoGrid({ photos, layout }: { photos: GridPhoto[]; layout?: "cover" }) {
   const [open, setOpen] = useState<number | null>(null);
   const close = useCallback(() => setOpen(null), []);
   const step = useCallback((d: number) => setOpen((i) => (i === null ? i : (i + d + photos.length) % photos.length)), [photos.length]);
@@ -29,7 +29,7 @@ export function PhotoGrid({ photos }: { photos: GridPhoto[] }) {
   if (!photos.length) return null;
   return (
     <>
-      <div className="pgrid">
+      <div className={layout === "cover" ? "pgrid cover" : "pgrid"}>
         {photos.map((p, i) => (
           <button key={p.url} type="button" className="ph" data-testid="photo-thumb" onClick={() => setOpen(i)} aria-label={`Open photo ${i + 1} of ${photos.length}: ${p.alt}`}>
             <img src={p.url} alt={p.alt} loading="lazy" decoding="async" />
