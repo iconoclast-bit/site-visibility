@@ -5,14 +5,23 @@
  * only this object (never Project/Checkin) to anything client-facing.
  */
 import { AMC_LABEL, AMC_TONE, computeAmc, type AmcStatus } from "./amc";
-import { fmtDate, fmtLong } from "./dates";
+import { diffDays, fmtDate, fmtLong } from "./dates";
 import { slipPhrase, firstName } from "./draft";
 import { buildFeed, buildFinishedHomes, type FeedPost, type FinishedHome } from "./feed";
 import { completionDate, computeSchedule, plainReason, timelineRows, type TimelineRow } from "./schedule";
 import type { Checkin, Interest, ISODate, Project } from "./types";
 
-export interface ClientPhoto { url: string; alt: string }
-export interface ClientUpdate { id: string; dateLabel: string; message: string; photos: ClientPhoto[] }
+export interface ClientPhoto { url: string; alt: string; stageId: string; stageName: string; dateLabel: string }
+export interface ClientUpdate { id: string; dateLabel: string; message: string; photos: ClientPhoto[]; askHref: string }
+/** One stage of the client's journey, in plain words. Every date here comes from schedule.ts. */
+export interface ClientStep {
+  id: string;
+  name: string;
+  state: "done" | "working" | "blocked" | "upcoming";
+  percent: number;
+  note: string; // "Finished Sat 5 Dec", "Expected to finish around Wed 9 Dec", "Expected to start Mon 14 Dec"
+  reason?: string; // plain-language hold reason (plainReason), only when blocked
+}
 export interface ClientNow { id: string; name: string; percent: number; state: "working" | "blocked"; reason?: string; expected: string }
 
 export interface ClientAmc {
@@ -42,6 +51,12 @@ export interface ClientView {
   hasUpdates: boolean;
   plannedHandover: string;
   expectedHandover: string;
+  startedOn: string; // project start date (planned)
+  daysToHandover: number | null; // calendar days from today to the expected handover; null once complete
+  stagesDone: number;
+  stagesTotal: number;
+  journey: ClientStep[];
+  photoCount: number;
   slipDays: number;
   headline: { tone: "ok" | "late" | "ahead" | "none"; text: string };
   lastUpdate: string | null;
@@ -86,6 +101,15 @@ export function buildClientView({ project, studioName, studioPhone, projects, ch
       };
     });
 
+  const journey: ClientStep[] = project.stages.map((st) => {
+    const stt = s.status[st.id];
+    const fc = s.forecast[st.id];
+    if (stt.state === "done") return { id: st.id, name: st.name, state: "done", percent: 100, note: `Finished ${fmtDate(fc.end)}` };
+    if (stt.state === "working") return { id: st.id, name: st.name, state: "working", percent: stt.percent, note: `Expected to finish around ${fmtDate(fc.end)}` };
+    if (stt.state === "blocked") return { id: st.id, name: st.name, state: "blocked", percent: stt.percent, note: `Expected to finish around ${fmtDate(fc.end)}`, reason: plainReason(stt.blockedReason) };
+    return { id: st.id, name: st.name, state: "upcoming", percent: 0, note: `Expected to start ${fmtDate(fc.start)}` };
+  });
+
   const upNext: string[] = [];
   for (const st of s.nextUp.ready) upNext.push(st.name);
   if (s.nextUp.waiting) {
@@ -107,15 +131,25 @@ export function buildClientView({ project, studioName, studioPhone, projects, ch
 
   const updates: ClientUpdate[] = [...approved]
     .sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)))
-    .map((c) => ({
-      id: c.id,
-      dateLabel: fmtDate(c.date),
-      message: c.clientMessage ?? "",
-      photos: c.photos.map((p) => ({
-        url: `/api/photos/${project.id}/${p.fileName}?t=${project.clientToken}`,
-        alt: `Photo: ${stageById.get(p.stageId)?.name ?? "site"}`,
-      })),
-    }));
+    .map((c) => {
+      const dateLabel = fmtDate(c.date);
+      return {
+        id: c.id,
+        dateLabel,
+        message: c.clientMessage ?? "",
+        photos: c.photos.map((p) => {
+          const stageName = stageById.get(p.stageId)?.name ?? "Site";
+          return {
+            url: `/api/photos/${project.id}/${p.fileName}?t=${project.clientToken}`,
+            alt: `Photo: ${stageById.get(p.stageId)?.name ?? "site"}`,
+            stageId: stageById.has(p.stageId) ? p.stageId : "site",
+            stageName,
+            dateLabel,
+          };
+        }),
+        askHref: waLink(studioPhone, `Hi, this is ${firstName(project.clientName)} (${project.name}). A question about the site update of ${dateLabel}: `),
+      };
+    });
 
   let amc: ClientAmc | null = null;
   if (project.amc) {
@@ -151,6 +185,12 @@ export function buildClientView({ project, studioName, studioPhone, projects, ch
     hasUpdates,
     plannedHandover: fmtDate(s.plannedEnd),
     expectedHandover: fmtDate(s.forecastEnd),
+    startedOn: fmtDate(project.startDate),
+    daysToHandover: s.complete ? null : Math.max(0, diffDays(s.forecastEnd, today)),
+    stagesDone: journey.filter((j) => j.state === "done").length,
+    stagesTotal: journey.length,
+    journey,
+    photoCount: updates.reduce((n, u) => n + u.photos.length, 0),
     slipDays: s.slipDays,
     headline,
     lastUpdate: hasUpdates ? fmtDate(approved.reduce((m, c) => (c.date > m ? c.date : m), "0000-00-00")) : null,
