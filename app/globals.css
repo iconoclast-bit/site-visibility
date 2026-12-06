@@ -229,3 +229,10 @@ button { cursor: pointer; }
 .interest:last-child { border-bottom: 0; }
 .interest img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; margin-right: 12px; flex: 0 0 auto; background: #eee; }
 @media (min-width: 720px) { .pickgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Pilot gate (owner) */
+.pilot-week { padding: 8px 0; border-bottom: 1px solid #f0ede6; }
+.pilot-dots { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+.pilot-dot { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 650; background: var(--bad-bg); color: var(--bad); }
+.pilot-dot.on { background: var(--ok-bg); color: var(--ok); }
+.pilot-dot.future { background: #f3f1ec; color: #9a968c; }

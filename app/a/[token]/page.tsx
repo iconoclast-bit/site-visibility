@@ -63,7 +63,10 @@ async function Dashboard({ params }: Pick<PageProps<"/a/[token]">, "params">) {
       <TopBar title={studio.name} role="Owner" />
       <div className="row between">
         <h1 style={{ margin: 0 }}>Your projects</h1>
-        <Link href={`/a/${token}/new`} className="btn primary" data-testid="new-project">+ New project</Link>
+        <div className="row">
+          <Link href={`/a/${token}/pilot`} className="btn" data-testid="pilot-link">Pilot gate</Link>
+          <Link href={`/a/${token}/new`} className="btn primary" data-testid="new-project">+ New project</Link>
+        </div>
       </div>
       <div className="kpis">
         <Kpi value={active.length} label="Active sites" testId="kpi-active" />

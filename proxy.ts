@@ -30,7 +30,7 @@ export async function proxy(req: NextRequest): Promise<Response | undefined> {
     if (who.role !== "supervisor") return notFound();
     if (projectId && !who.supervisor.projectIds.includes(projectId)) return notFound();
   }
-  if (area === "a" && projectId && projectId !== "new" && !(await store.getProject(projectId))) return notFound();
+  if (area === "a" && projectId && projectId !== "new" && projectId !== "pilot" && !(await store.getProject(projectId))) return notFound();
   if (area === "c" && projectId) return notFound(); // client has a single page
   return undefined;
 }

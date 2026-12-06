@@ -428,7 +428,8 @@ async function suite(browser: Browser, backend: Backend, exifJpeg: Buffer) {
       [`/a/${SUP}`, 404], [`/a/${CLIENT("sharma")}`, 404], [`/c/${OWNER}`, 404], [`/c/${SUP}`, 404],
       [`/s/${OWNER}`, 404], [`/s/${CLIENT("sharma")}`, 404], [`/s/${SUP}/p-nope`, 404], [`/a/${OWNER}/p-nope`, 404],
       [`/a/${CLIENT("sharma")}/p-sharma`, 404], [`/a/${CLIENT("sharma")}/new`, 404], [`/a/${SUP}/new`, 404], [`/c/${CLIENT("sharma")}/extra`, 404],
-      [`/a/${OWNER}/new`, 200],
+      [`/a/${SUP}/pilot`, 404], [`/a/${CLIENT("sharma")}/pilot`, 404],
+      [`/a/${OWNER}/new`, 200], [`/a/${OWNER}/pilot`, 200],
     ];
     for (const [url, want] of codes) {
       const r = await fetch(base + url);
@@ -441,7 +442,7 @@ async function suite(browser: Browser, backend: Backend, exifJpeg: Buffer) {
     assert.equal((await fetch(`${base}/api/checkins`, { method: "POST", body: fd(CLIENT("verma")) })).status, 403);
     assert.equal((await fetch(`${base}/api/checkins`, { method: "POST", body: fd(OWNER) })).status, 403);
     const jsonPost = (url: string, token: string | undefined, body: object, method = "POST") => fetch(base + url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify({ token, ...body }) });
-    for (const [url, method, body] of [["/api/projects", "POST", { name: "X Y", clientName: "X Y", address: "x", startDate: today, newSupervisorName: "ab" }], ["/api/supervisors", "POST", { name: "Ab" }], ["/api/projects/p-verma", "PATCH", { showcase: true }], [`/api/projects/p-verma/amc`, "PUT", { amc: null }], ["/api/projects/p-verma/amc/visits", "POST", { date: today, note: "abc" }]] as const) {
+    for (const [url, method, body] of [["/api/projects", "POST", { name: "X Y", clientName: "X Y", address: "x", startDate: today, newSupervisorName: "ab" }], ["/api/supervisors", "POST", { name: "Ab" }], ["/api/projects/p-verma", "PATCH", { showcase: true }], [`/api/projects/p-verma/amc`, "PUT", { amc: null }], ["/api/projects/p-verma/amc/visits", "POST", { date: today, note: "abc" }], ["/api/projects/p-verma/pilot", "PUT", { pilot: null }], ["/api/projects/p-verma/pilot/chases", "POST", { date: today, count: 1 }]] as const) {
       assert.equal((await jsonPost(url, undefined, body, method)).status, 401, `${url} without token`);
       assert.equal((await jsonPost(url, SUP, body, method)).status, 403, `${url} as supervisor`);
       assert.equal((await jsonPost(url, CLIENT("verma"), body, method)).status, 403, `${url} as client`);
@@ -698,6 +699,45 @@ async function suite(browser: Browser, backend: Backend, exifJpeg: Buffer) {
     await k.ctx.close();
   });
 
+  console.log("\nPilot gate");
+  await step("pilot gate: owner adds a site, sees posting days from check-ins, logs chasing counts; the client sees none of it", async () => {
+    const { ctx, page } = await newPage(browser, "owner-pilot", phoneOpts());
+    await page.goto(`${base}/a/${OWNER}`);
+    await page.click('[data-testid="pilot-link"]');
+    const card = page.locator('[data-testid="pilot-p-sharma"]');
+    await card.locator('[data-testid="pilot-add"]').click();
+    await card.locator('[data-testid="pilot-start"]').fill(addDays(today, -2));
+    await card.locator('[data-testid="pilot-weeks"]').fill("3");
+    await card.locator('[data-testid="pilot-save"]').click();
+    await card.locator('[data-testid="pilot-window"]').filter({ hasText: /day 3 of 21/ }).waitFor();
+    assert.equal(await card.locator('[data-testid="pilot-week"]').count(), 3);
+    assert.match((await card.locator('[data-testid="pilot-chasing-line"]').textContent()) ?? "", /Add the pre-pilot baseline/);
+    assert.match((await card.locator('[data-testid="pilot-overall"]').textContent()) ?? "", /Needs data/);
+    assert.match((await card.textContent()) ?? "", /Posted on [1-3] of 3 days so far/, "today's check-in from the supervisor step counts");
+    assert.match((await card.locator('[data-testid="pilot-unlogged"]').textContent()) ?? "", /Not logged yet: \w{3} \d+ \w{3}, \w{3} \d+ \w{3}$/, "the two finished days are flagged, today is not");
+
+    await card.locator('[data-testid="pilot-edit"]').click();
+    await card.locator('[data-testid="pilot-baseline"]').fill("14");
+    await card.locator('[data-testid="pilot-save"]').click();
+    await card.locator('[data-testid="pilot-chasing-line"]').filter({ hasText: /No days logged yet/ }).waitFor();
+    for (const [d, n] of [[addDays(today, -2), "2"], [addDays(today, -1), "0"], [addDays(today, -1), "1"]] as const) {
+      await card.locator('[data-testid="chase-date"]').fill(d);
+      await card.locator('[data-testid="chase-count"]').fill(n);
+      const [res] = await Promise.all([page.waitForResponse((r) => r.url().endsWith("/pilot/chases")), card.locator('[data-testid="chase-add"]').click()]);
+      assert.equal(res.status(), 201);
+    }
+    // 3 messages over 2 logged days = 10.5 a week vs 14 -> down 25%, at risk; a re-entered day replaces, not adds
+    await card.locator('[data-testid="pilot-chasing-line"]').filter({ hasText: "10.5 a week vs 14 before the pilot (down 25%), from 2 logged days." }).waitFor();
+    assert.match((await card.locator('[data-testid="pilot-chasing"]').textContent()) ?? "", /At risk/);
+    assert.equal(await card.locator('[data-testid="pilot-unlogged"]').count(), 0);
+    await assertNoHScroll(page, "pilot gate");
+    await page.screenshot({ path: path.join(SHOTS, `${backend}-phone-owner-pilot.png`), fullPage: true });
+    await ctx.close();
+
+    const html = await (await fetch(`${base}/c/${CLIENT("sharma")}`)).text();
+    for (const leak of ["Pilot", "chasing", "baseline"]) assert.ok(!html.includes(leak), `client page mentions ${leak}`);
+  });
+
   console.log("\nFinished homes gallery");
   await step("finished homes: other clients' completed homes with the AMC tag, social proof and interest", async () => {
     const mehta = await newPage(browser, "finished-mehta", phoneOpts());
@@ -863,7 +903,7 @@ async function suite(browser: Browser, backend: Backend, exifJpeg: Buffer) {
     console.log("\nLayout at real viewports (no horizontal scroll, no broken images, screenshots)");
     const viewsFor = (): [string, string][] => [
       ["hub", "/"], ["sup-list", `/s/${SUP}`], ["sup-checkin", `/s/${SUP}/p-sharma`],
-      ["owner-dash", `/a/${OWNER}`], ["owner-new", `/a/${OWNER}/new`], ["owner-project", `/a/${OWNER}/p-sharma`], ["owner-project-kapoor", `/a/${OWNER}/p-kapoor`],
+      ["owner-dash", `/a/${OWNER}`], ["owner-new", `/a/${OWNER}/new`], ["owner-pilot", `/a/${OWNER}/pilot`], ["owner-project", `/a/${OWNER}/p-sharma`], ["owner-project-kapoor", `/a/${OWNER}/p-kapoor`],
       ["client-sharma", `/c/${CLIENT("sharma")}`], ["client-mehta", `/c/${CLIENT("mehta")}`], ["client-kapoor", `/c/${CLIENT("kapoor")}`],
     ];
     for (const [label, vp, mobile] of [["320", { width: 320, height: 568 }, true], ["phone", PHONE, true], ["tablet", { width: 768, height: 1024 }, false], ["desktop", DESKTOP, false]] as const) {

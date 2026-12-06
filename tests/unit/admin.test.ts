@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newToken, validateAmc, validateNewProject, validateProjectPatch, validateShowcase, validateSupervisor, validateVisit } from "@/lib/adminValidation";
+import { newToken, validateAmc, validateNewProject, validateProjectPatch, validateShowcase, validateSupervisor, validateVisit, validatePilotSetup, validateChaseEntry } from "@/lib/adminValidation";
 
 const good = { name: "Rao 3BHK", clientName: "Asha Rao", address: "12 Lake Road", startDate: "2026-07-01", newSupervisorName: "Imran" };
 
@@ -107,5 +107,21 @@ describe("feed selection", () => {
     expect(validateShowcase({ fileNames: ["other-project.jpg"], caption: "" }, checkin)).toMatchObject({ ok: false });
     expect(validateShowcase({ fileNames: "a.jpg", caption: "" }, checkin)).toMatchObject({ ok: false });
     expect(validateShowcase({ fileNames: [], caption: "x".repeat(201) }, checkin)).toMatchObject({ ok: false });
+  });
+});
+
+describe("pilot setup and chasing entries", () => {
+  it("accepts a window and an optional baseline", () => {
+    expect(validatePilotSetup({ startDate: "2026-12-07", weeks: 3, baselineChasesPerWeek: "" })).toEqual({ ok: true, value: { startDate: "2026-12-07", weeks: 3, baselineChasesPerWeek: null } });
+    expect(validatePilotSetup({ startDate: "2026-12-07", weeks: 3, baselineChasesPerWeek: 7.25 })).toMatchObject({ ok: true, value: { baselineChasesPerWeek: 7.3 } });
+  });
+  it("rejects bad dates, lengths and a zero or negative baseline (half of zero cannot be measured)", () => {
+    for (const bad of [{ startDate: "2026-02-30", weeks: 3 }, { startDate: "2026-12-07", weeks: 9 }, { startDate: "2026-12-07", weeks: 1.5 }, { startDate: "2026-12-07", weeks: 3, baselineChasesPerWeek: 0 }, { startDate: "2026-12-07", weeks: 3, baselineChasesPerWeek: -2 }])
+      expect(validatePilotSetup(bad).ok).toBe(false);
+  });
+  it("takes whole counts from 0, not in the future", () => {
+    expect(validateChaseEntry({ date: "2026-12-06", count: 0 }, "2026-12-06")).toEqual({ ok: true, value: { date: "2026-12-06", count: 0 } });
+    for (const bad of [{ date: "2026-12-07", count: 1 }, { date: "2026-12-06", count: 1.5 }, { date: "2026-12-06", count: "" }, { date: "2026-12-06", count: 201 }])
+      expect(validateChaseEntry(bad, "2026-12-06").ok).toBe(false);
   });
 });
