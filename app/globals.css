@@ -357,3 +357,47 @@ button { cursor: pointer; }
   .cp-hero h1 { font-size: 40px; }
   .cp-card { padding: 24px; }
 }
+
+/* ----- client page: selling sections (collection, AMC plans, community) ----- */
+.cp-kicker { margin: 0 0 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; color: var(--cp-brass); }
+.cp-links { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 6px -6px 0; }
+.cp-links .cp-link { margin: 0 6px; }
+.offers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 12px; }
+.offer { border: 1px solid var(--cp-line); border-radius: 18px; overflow: hidden; background: #fff; }
+.offer-img { position: relative; padding-top: 66%; background: linear-gradient(135deg, #efe6d6, #e2d3b9); }
+.offer-img img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.offer-ph { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-family: var(--cp-serif); font-size: 56px; color: rgba(154,116,64,.55); }
+.offer-body { padding: 14px 16px 16px; }
+.offer-kind { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--cp-muted); }
+.cp .offer-title { font-size: 20px; margin: 4px 0 4px; }
+.offer-blurb { font-size: 14.5px; color: var(--cp-muted); margin: 0 0 6px; }
+.offer-price { font-family: var(--cp-serif); font-size: 18px; font-weight: 600; color: var(--cp-ink); margin: 0 0 10px; }
+.cp .offer-btn { background: var(--cp-deep); border-color: var(--cp-deep); color: #fff; margin-top: 6px; }
+.offer-sent { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; background: var(--ok-bg); color: #0f5a30; border-radius: 12px; padding: 8px 12px; font-size: 14px; font-weight: 600; margin-top: 6px; }
+.offer-sent a { display: inline-flex; align-items: center; min-height: 44px; color: #0f5a30; }
+.cp-amc-offer { background: linear-gradient(180deg, var(--cp-card), var(--cp-brass-weak)); }
+.cp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0 0; }
+.cp-stats > div { background: var(--cp-brass-weak); border-radius: 14px; padding: 12px; text-align: center; }
+.cp-stats dt { font-size: 12px; color: var(--cp-muted); }
+.cp-stats dd { margin: 4px 0 0; font-family: var(--cp-serif); font-size: 28px; font-weight: 600; line-height: 1; }
+.quotes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 16px; }
+.quote { margin: 0; padding: 16px 18px; border-left: 3px solid var(--cp-brass-light); background: #fff; border-radius: 0 14px 14px 0; }
+.quote blockquote { margin: 0; font-family: var(--cp-serif); font-size: 17px; line-height: 1.5; }
+.quote figcaption { margin-top: 8px; font-size: 13px; color: var(--cp-muted); }
+.cp-refer { margin-top: 18px; padding: 16px; border-radius: 16px; background: var(--cp-deep); color: #f8f3ea; text-align: center; }
+.cp-refer .cp-muted { color: rgba(248,243,234,.75); }
+.cp-refer .cp-btn.btn { background: #1f8f4e; border-color: #1f8f4e; }
+.cp-divider { display: flex; align-items: center; color: var(--cp-muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; padding-top: 8px; }
+.cp-divider:before, .cp-divider:after { content: ""; flex: 1 1 auto; height: 1px; background: var(--cp-line); }
+.cp-divider span { padding: 0 12px; }
+@media (min-width: 620px) {
+  .offers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quotes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 619px) {
+  /* Phone: the collection scrolls sideways so it does not push everything else down. */
+  .offers { display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 12px -18px 0; padding: 0 18px 6px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .offers::-webkit-scrollbar { display: none; }
+  .offers > .offer { flex: 0 0 80%; margin-right: 12px; scroll-snap-align: start; }
+  .offers > .offer:last-child { margin-right: 0; }
+}

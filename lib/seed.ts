@@ -6,7 +6,7 @@
 import { addDays, fmtDate } from "./dates";
 import { templateDraft } from "./draft";
 import { DEFAULT_STAGES } from "./stages";
-import type { Checkin, DB, ISODate, PhotoMeta, Project, StageUpdate } from "./types";
+import type { Checkin, DB, ISODate, PhotoMeta, Project, StageUpdate, StudioOffer, Testimonial } from "./types";
 
 export const DEMO_TOKENS = {
   owner: "demo-owner",
@@ -29,6 +29,18 @@ function demoPhotoSvg(stageId: string, stageName: string, date: string, n: numbe
 <text x="165" y="84" font-family="sans-serif" font-size="34" font-weight="700" fill="#fff" text-anchor="middle">Demo photo</text>
 <text x="600" y="190" font-family="sans-serif" font-size="56" font-weight="700" fill="rgba(0,0,0,.7)" text-anchor="middle">${esc(stageName)}</text>
 <text x="600" y="250" font-family="sans-serif" font-size="30" fill="rgba(0,0,0,.6)" text-anchor="middle">${esc(date)} · picture ${n}</text>
+</svg>`;
+}
+
+function demoOfferSvg(title: string, hue: number): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 35% 92%)"/><stop offset="1" stop-color="hsl(${hue} 30% 78%)"/></linearGradient></defs>
+<rect width="1200" height="800" fill="url(#g)"/>
+<rect x="0" y="600" width="1200" height="200" fill="hsl(${hue} 25% 70%)"/>
+<g fill="hsl(${hue} 30% 45%)"><rect x="330" y="420" width="540" height="40" rx="12"/><rect x="360" y="460" width="24" height="150"/><rect x="816" y="460" width="24" height="150"/><rect x="330" y="300" width="40" height="160" rx="10"/><rect x="830" y="300" width="40" height="160" rx="10"/></g>
+<rect x="40" y="40" width="250" height="64" rx="12" fill="rgba(0,0,0,.55)"/>
+<text x="165" y="84" font-family="sans-serif" font-size="34" font-weight="700" fill="#fff" text-anchor="middle">Demo photo</text>
+<text x="600" y="190" font-family="serif" font-size="60" fill="rgba(0,0,0,.65)" text-anchor="middle">${esc(title)}</text>
 </svg>`;
 }
 
@@ -158,9 +170,28 @@ export function buildDemo(today: ISODate, now: Date): { db: DB; photos: Record<s
     checkins.push(...mine);
   }
 
+  // Studio collection and client quotes (quotes only from projects with showcase consent).
+  const created = now.toISOString();
+  const offerSpecs: [string, StudioOffer["kind"], string, string, string | undefined, number][] = [
+    ["o-demo-sofa", "furniture", "Linen three-seater", "Deep seats, removable linen covers, made to your room's size.", "From ₹68,000", 30],
+    ["o-demo-dining", "furniture", "Walnut dining set", "Six-seater in solid walnut with cane-back chairs.", "From ₹1,15,000", 22],
+    ["o-demo-lights", "decor", "Brass pendant lights", "Hand-finished brass pendants for dining and island counters.", "From ₹9,500 each", 42],
+    ["o-demo-styling", "service", "Home styling day", "Our stylist picks art, rugs and soft furnishings and sets them up in a day.", "₹25,000", 200],
+    ["o-demo-amc-silver", "amc", "Silver AMC", "Two service visits a year: hinges, channels, touch-ups and a full fittings check.", "₹12,000 a year", 160],
+    ["o-demo-amc-gold", "amc", "Gold AMC", "Four visits a year, priority call-outs and one deep-clean of wardrobes and kitchen.", "₹22,000 a year", 45],
+  ];
+  const offers: StudioOffer[] = offerSpecs.map(([id, kind, title, blurb, price, hue]) => {
+    photos[`studio/${id}.svg`] = demoOfferSvg(title, hue);
+    return { id, kind, title, blurb, price, photo: `${id}.svg`, active: true, createdAt: created };
+  });
+  const testimonials: Testimonial[] = [
+    { id: "t-demo-1", projectId: "p-kapoor", quote: "We were abroad for most of the work and still knew exactly what was happening every day. The kitchen is even better than the render.", createdAt: created },
+    { id: "t-demo-2", projectId: "p-verma", quote: "No follow-up calls, no surprises. The daily photos made the whole thing feel calm.", createdAt: created },
+  ];
+
   const db: DB = {
     version: 1,
-    studio: { name: "Design by Aarav", ownerToken: DEMO_TOKENS.owner },
+    studio: { name: "Design by Aarav", ownerToken: DEMO_TOKENS.owner, offers, testimonials },
     supervisors: [{ id: "sup-ravi", name: "Ravi Kumar", token: DEMO_TOKENS.supervisor, projectIds: projects.map((p) => p.id) }],
     projects,
     checkins,

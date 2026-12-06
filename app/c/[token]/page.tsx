@@ -2,12 +2,12 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Fraunces } from "next/font/google";
 import { Suspense } from "react";
-import { FinishedHomes } from "@/components/FinishedHomes";
-import { InspirationFeed } from "@/components/InspirationFeed";
+import { HomesLikeYours } from "@/components/HomesLikeYours";
 import { Journey } from "@/components/Journey";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { PhotoGrid } from "@/components/PhotoGrid";
 import { ProgressRing } from "@/components/ProgressRing";
+import { OfferCard, StudioCollection } from "@/components/StudioCollection";
 import { Timeline } from "@/components/Timeline";
 import { Loading, ProgressBar } from "@/components/ui";
 import { resolveToken } from "@/lib/auth";
@@ -36,7 +36,11 @@ async function ClientPage({ params }: Pick<PageProps<"/c/[token]">, "params">) {
   if (who?.role !== "client") notFound();
   const [studio, projects, checkins, interests] = await Promise.all([store.getStudio(), store.listProjects(), store.listCheckins(), store.listInterests()]);
   // Only the client-safe view model crosses this line: approved updates, consented/anonymised feed, no internal fields.
-  const v = buildClientView({ project: who.project, studioName: studio.name, studioPhone: studio.phone, projects, checkins, interests, today: todayIST() });
+  const v = buildClientView({ project: who.project, studioName: studio.name, studioPhone: studio.phone, studio: { offers: studio.offers, testimonials: studio.testimonials }, projects, checkins, interests, today: todayIST() });
+  const sc = v.showcase;
+  const showAmcPlans = !v.amc && sc.amcPlans.length > 0;
+  const communityStats = sc.community.homesDelivered + sc.community.homesInProgress;
+  const hasCommunity = sc.testimonials.length > 0 || communityStats > 1;
 
   const latest = v.updates[0];
   const photos = v.updates.flatMap((u) => u.photos);
@@ -70,11 +74,14 @@ async function ClientPage({ params }: Pick<PageProps<"/c/[token]">, "params">) {
         </section>
 
         <nav className="cp-nav" aria-label="Sections" data-testid="subnav">
-          <a href="#progress">Progress</a>
+          {hasInspiration && <a href="#inspiration" data-testid="nav-inspiration">Inspiration</a>}
+          {sc.collection.length > 0 && <a href="#collection" data-testid="nav-collection">Shop the studio</a>}
+          {v.amc && <a href="#amc" data-testid="nav-amc">My AMC</a>}
+          {showAmcPlans && <a href="#amc-plans" data-testid="nav-amc-plans">Protect your home</a>}
+          {hasCommunity && <a href="#community" data-testid="nav-community">Community</a>}
+          <a href="#progress">My progress</a>
           {photos.length > 0 && <a href="#photos">Photos</a>}
           <a href="#diary">Site diary</a>
-          {hasInspiration && <a href="#inspiration" data-testid="nav-inspiration">Inspiration</a>}
-          {v.amc && <a href="#amc" data-testid="nav-amc">AMC</a>}
         </nav>
 
         {latest && (
@@ -85,67 +92,28 @@ async function ClientPage({ params }: Pick<PageProps<"/c/[token]">, "params">) {
             </div>
             <PhotoGrid photos={latest.photos} layout="cover" />
             <div className="cp-msg pre">{latest.message}</div>
-            <a className="cp-link" href={latest.askHref} target="_blank" rel="noopener noreferrer">Ask about this update →</a>
-          </section>
-        )}
-
-        <section id="progress" className="cp-card cp-anchor" aria-labelledby="journey-h">
-          <div className="cp-card-head">
-            <h2 id="journey-h">Your project journey</h2>
-            <span className="cp-date">{v.stagesDone}/{v.stagesTotal} done</span>
-          </div>
-          {!v.hasUpdates && <p className="cp-muted">Progress will be shown here after the first site update. Below is the plan we agreed.</p>}
-          <Journey steps={v.journey} />
-          <details className="cp-details">
-            <summary>See the detailed schedule</summary>
-            <p className="cp-muted small">Each stage as planned (thin bar) and as now expected (thick bar).</p>
-            <Timeline rows={v.timeline.rows} axisStart={v.timeline.axisStart} axisEnd={v.timeline.axisEnd} today={v.timeline.today} />
-          </details>
-        </section>
-
-        {photos.length > 0 && (
-          <section id="photos" className="cp-card cp-anchor" aria-labelledby="photos-h">
-            <div className="cp-card-head">
-              <h2 id="photos-h">Photos from site</h2>
-              <span className="cp-date">{photos.length} {photos.length === 1 ? "photo" : "photos"}</span>
+            <div className="cp-links">
+              <a className="cp-link" href={latest.askHref} target="_blank" rel="noopener noreferrer">Ask about this update</a>
+              <a className="cp-link" href="#progress">See full progress ↓</a>
             </div>
-            <PhotoGallery photos={photos} />
           </section>
         )}
-
-        <section id="diary" className="cp-card cp-anchor" aria-labelledby="up-h" data-testid="updates">
-          <h2 id="up-h">Site diary</h2>
-          <p className="cp-muted small">Every update from site, newest first, checked by the studio before it reaches you.</p>
-          {v.updates.length === 0 && <p className="cp-muted">The first update from the site will appear here soon.</p>}
-          <ol className="diary">
-            {v.updates.map((u) => (
-              <li className="update" key={u.id} data-testid="update">
-                <div className="when">{u.dateLabel}</div>
-                <div className="msg pre">{u.message}</div>
-                <PhotoGrid photos={u.photos} />
-              </li>
-            ))}
-          </ol>
-        </section>
 
         {hasInspiration && (
           <section id="inspiration" className="cp-card cp-anchor" aria-labelledby="insp-h" data-testid="inspiration">
-            <h2 id="insp-h">Inspiration from our other homes</h2>
-            <p className="cp-muted small">Finished homes and work in progress from other families we design for, shared with their permission and without names or addresses. Like something? Tap the button under it and we will plan something similar for your home.</p>
+            <p className="cp-kicker">Inspiration</p>
+            <h2 id="insp-h">Homes our families are getting done</h2>
+            <p className="cp-muted small">Real homes from other families we design for, shared with their permission and without names or addresses. Like a look? Tap the button under it and we will plan something similar for your home.</p>
+            <HomesLikeYours finished={v.finished} feed={v.feed} token={token} interested={v.interested} ownType={v.homeType} />
+          </section>
+        )}
 
-            {v.finished.length > 0 && (
-              <div data-testid="finished-homes">
-                <h3 className="cp-sub">Finished homes</h3>
-                <FinishedHomes homes={v.finished} token={token} interested={v.interested} />
-              </div>
-            )}
-
-            {v.feed.length > 0 && (
-              <div data-testid="in-progress-feed">
-                <h3 className="cp-sub">Work in progress</h3>
-                <InspirationFeed posts={v.feed} token={token} interested={v.interested} />
-              </div>
-            )}
+        {sc.collection.length > 0 && (
+          <section id="collection" className="cp-card cp-anchor" aria-labelledby="col-h" data-testid="collection">
+            <p className="cp-kicker">Shop the studio</p>
+            <h2 id="col-h">Pieces and services from {v.studioName}</h2>
+            <p className="cp-muted small">Curated by the studio for homes like yours. Tap &ldquo;I&apos;m interested&rdquo; and we will send you details, sizes and options.</p>
+            <StudioCollection token={token} offers={sc.collection} interested={sc.interestedOffers} />
           </section>
         )}
 
@@ -185,6 +153,85 @@ async function ClientPage({ params }: Pick<PageProps<"/c/[token]">, "params">) {
             )}
           </section>
         )}
+
+        {showAmcPlans && (
+          <section id="amc-plans" className="cp-card cp-anchor cp-amc-offer" aria-labelledby="amcp-h" data-testid="amc-plans">
+            <p className="cp-kicker">After handover</p>
+            <h2 id="amcp-h">Keep your home looking new</h2>
+            <p className="cp-muted small">An Annual Maintenance Contract brings our team back for scheduled check-ups and quick fixes: hinges, paint touch-ups, fittings.{sc.community.homesWithAmc > 0 ? ` ${sc.community.homesWithAmc} ${sc.community.homesWithAmc === 1 ? "home we designed is" : "homes we designed are"} already covered.` : ""}</p>
+            <div className="offers">
+              {sc.amcPlans.map((o) => <OfferCard key={o.id} token={token} offer={o} sent={sc.interestedOffers.includes(o.id)} />)}
+            </div>
+          </section>
+        )}
+
+        {hasCommunity && (
+          <section id="community" className="cp-card cp-anchor cp-community" aria-labelledby="com-h" data-testid="community">
+            <p className="cp-kicker">Community</p>
+            <h2 id="com-h">The {v.studioName} family</h2>
+            <dl className="cp-stats">
+              <div><dt>Homes being built</dt><dd data-testid="stat-in-progress">{sc.community.homesInProgress}</dd></div>
+              <div><dt>Homes delivered</dt><dd data-testid="stat-delivered">{sc.community.homesDelivered}</dd></div>
+              <div><dt>Homes with an AMC</dt><dd>{sc.community.homesWithAmc}</dd></div>
+            </dl>
+            {sc.testimonials.length > 0 && (
+              <div className="quotes">
+                {sc.testimonials.slice(0, 6).map((t) => (
+                  <figure className="quote" key={t.id} data-testid="testimonial">
+                    <blockquote className="pre">&ldquo;{t.quote}&rdquo;</blockquote>
+                    <figcaption>{`A ${t.label} family`}</figcaption>
+                  </figure>
+                ))}
+              </div>
+            )}
+            <div className="cp-refer">
+              <p className="strong" style={{ margin: 0 }}>Know someone planning their interiors?</p>
+              <p className="cp-muted small" style={{ margin: "2px 0 10px" }}>Share the studio with them. Your own page stays private.</p>
+              <a className="btn cp-btn" href={sc.referHref} target="_blank" rel="noopener noreferrer" data-testid="refer">Recommend us on WhatsApp</a>
+            </div>
+          </section>
+        )}
+
+        <div className="cp-divider" role="presentation"><span>Your project in detail</span></div>
+
+        <section id="progress" className="cp-card cp-anchor" aria-labelledby="journey-h">
+          <div className="cp-card-head">
+            <h2 id="journey-h">Your project journey</h2>
+            <span className="cp-date">{v.stagesDone}/{v.stagesTotal} done</span>
+          </div>
+          {!v.hasUpdates && <p className="cp-muted">Progress will be shown here after the first site update. Below is the plan we agreed.</p>}
+          <Journey steps={v.journey} />
+          <details className="cp-details">
+            <summary>See the detailed schedule</summary>
+            <p className="cp-muted small">Each stage as planned (thin bar) and as now expected (thick bar).</p>
+            <Timeline rows={v.timeline.rows} axisStart={v.timeline.axisStart} axisEnd={v.timeline.axisEnd} today={v.timeline.today} />
+          </details>
+        </section>
+
+        {photos.length > 0 && (
+          <section id="photos" className="cp-card cp-anchor" aria-labelledby="photos-h">
+            <div className="cp-card-head">
+              <h2 id="photos-h">Photos from site</h2>
+              <span className="cp-date">{photos.length} {photos.length === 1 ? "photo" : "photos"}</span>
+            </div>
+            <PhotoGallery photos={photos} />
+          </section>
+        )}
+
+        <section id="diary" className="cp-card cp-anchor" aria-labelledby="up-h" data-testid="updates">
+          <h2 id="up-h">Site diary</h2>
+          <p className="cp-muted small">Every update from site, newest first, checked by the studio before it reaches you.</p>
+          {v.updates.length === 0 && <p className="cp-muted">The first update from the site will appear here soon.</p>}
+          <ol className="diary">
+            {v.updates.map((u) => (
+              <li className="update" key={u.id} data-testid="update">
+                <div className="when">{u.dateLabel}</div>
+                <div className="msg pre">{u.message}</div>
+                <PhotoGrid photos={u.photos} />
+              </li>
+            ))}
+          </ol>
+        </section>
 
         <section className="cp-card cp-studio" aria-labelledby="studio-h">
           <h2 id="studio-h">Your studio</h2>

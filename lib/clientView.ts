@@ -9,7 +9,8 @@ import { diffDays, fmtDate, fmtLong } from "./dates";
 import { slipPhrase, firstName } from "./draft";
 import { buildFeed, buildFinishedHomes, type FeedPost, type FinishedHome } from "./feed";
 import { completionDate, computeSchedule, plainReason, timelineRows, type TimelineRow } from "./schedule";
-import type { Checkin, Interest, ISODate, Project } from "./types";
+import { buildStudioShowcase, type StudioShowcase } from "./showcase";
+import type { Checkin, Interest, ISODate, Project, Studio } from "./types";
 
 export interface ClientPhoto { url: string; alt: string; stageId: string; stageName: string; dateLabel: string }
 export interface ClientUpdate { id: string; dateLabel: string; message: string; photos: ClientPhoto[]; askHref: string }
@@ -46,6 +47,7 @@ export interface ClientView {
   studioName: string;
   projectName: string;
   clientFirstName: string;
+  homeType: string; // the viewer's own home type ("3BHK"), used to highlight "homes like yours"
   percent: number;
   complete: boolean;
   hasUpdates: boolean;
@@ -69,12 +71,15 @@ export interface ClientView {
   interested: string[]; // feed post ids this client already asked about
   amc: ClientAmc | null; // only when this client bought an AMC
   studioHref: string; // WhatsApp link to the studio
+  showcase: StudioShowcase; // collection, AMC plans, testimonials, community (see lib/showcase.ts)
 }
 
 export interface ClientViewInput {
   project: Project;
   studioName: string;
   studioPhone?: string;
+  /** Offers and testimonials come from the studio document. Only client-safe fields are copied out. */
+  studio?: Pick<Studio, "offers" | "testimonials">;
   projects: Project[]; // all projects (feed source); never serialised into the view
   checkins: Checkin[]; // all check-ins
   interests: Interest[];
@@ -83,7 +88,7 @@ export interface ClientViewInput {
 
 const waLink = (phone: string | undefined, text: string) => `https://wa.me/${phone ?? ""}?text=${encodeURIComponent(text)}`;
 
-export function buildClientView({ project, studioName, studioPhone, projects, checkins: allCheckins, interests, today }: ClientViewInput): ClientView {
+export function buildClientView({ project, studioName, studioPhone, studio, projects, checkins: allCheckins, interests, today }: ClientViewInput): ClientView {
   const approved = allCheckins.filter((c) => c.projectId === project.id && c.review === "approved");
   const s = computeSchedule(project, approved, today);
   const rows = timelineRows(project.stages, s);
@@ -180,6 +185,7 @@ export function buildClientView({ project, studioName, studioPhone, projects, ch
     studioName,
     projectName: project.name,
     clientFirstName: firstName(project.clientName),
+    homeType: project.homeType ?? "",
     percent: s.percent,
     complete: s.complete,
     hasUpdates,
@@ -202,6 +208,13 @@ export function buildClientView({ project, studioName, studioPhone, projects, ch
     finished,
     interested: interests.filter((i) => i.projectId === project.id && postIds.has(i.showcaseId)).map((i) => i.showcaseId),
     amc,
+    showcase: buildStudioShowcase({
+      viewer: project,
+      studio: { name: studioName, phone: studioPhone, ownerToken: "", offers: studio?.offers, testimonials: studio?.testimonials },
+      projects,
+      checkins: allCheckins,
+      interests,
+    }),
     studioHref: waLink(studioPhone, `Hi, this is ${firstName(project.clientName)} (${project.name}).`),
   };
 }
