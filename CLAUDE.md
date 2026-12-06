@@ -18,7 +18,7 @@ Daily site check-in (supervisor) -> owner approves -> client reads. Next.js 16 A
 - `lib/clientView.ts` **the client privacy boundary** (approved check-ins only, no internal fields). `lib/feed.ts` the inspiration feed + finished-homes gallery (consent-gated, anonymised, AMC badge). `lib/amc.ts` AMC status (deterministic dates).
 - `lib/store/` `Store` interface + `JsonStore` (local dev/demo) + `PgStore` (any Postgres via `DATABASE_URL`; deploy this). Both must pass `tests/unit/store.contract.test.ts`. `lib/bootstrap.ts` first-run data + the safe demo switch. `lib/seed.ts` demo data. `lib/auth.ts` token -> role.
 - `lib/adminValidation.ts` owner-managed data (projects, supervisors, AMC, feed selection).
-- `app/api/*` checkins, approve, drafts, photos, feed (opaque photo handles), interests, projects (+amc, +visits), supervisors, health. `app/{s,a,c}/[token]/...` supervisor, owner, client pages. `proxy.ts` real 404s for bad links.
+- `app/api/*` checkins, approve, drafts, photos, feed (opaque photo handles), interests, projects (+amc, +visits, DELETE needs the typed name), supervisors (DELETE only with no projects), health. Deletes are hard deletes (`Store.deleteProject` removes check-ins, photos, the client link and that client's interests in one transaction). `app/{s,a,c}/[token]/...` supervisor, owner, client pages. `proxy.ts` real 404s for bad links.
 - `components/` UI. Client-side only: `CheckinForm`, `lib/imageCompress.ts`, `lib/outbox.ts` (IndexedDB, offline-safe).
 
 ## Rules (do not break)

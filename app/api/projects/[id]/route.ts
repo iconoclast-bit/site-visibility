@@ -27,3 +27,28 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/projects/[id]"
     throw e;
   }
 }
+
+/**
+ * Owner only: delete a project for good (check-ins, photos, its client's link). The body must
+ * repeat the project's name in `confirm`, so a stray or replayed call cannot wipe a live site.
+ */
+export async function DELETE(req: Request, ctx: RouteContext<"/api/projects/[id]">): Promise<Response> {
+  const store = getStore();
+  const body = await readJson(req);
+  if (!body) return json({ errors: ["Send JSON"] }, 400);
+  const who = await resolveToken(store, tokenFromRequest(req, body.token));
+  if (!who) return unauthorized();
+  if (who.role !== "owner") return forbidden();
+  const { id } = await ctx.params;
+  const project = await store.getProject(id);
+  if (!project) return notFound();
+  const confirm = typeof body.confirm === "string" ? body.confirm.trim() : "";
+  if (confirm.toLowerCase() !== project.name.trim().toLowerCase()) return json({ errors: [`Type the project name (${project.name}) to confirm.`] }, 400);
+  try {
+    const removed = await store.deleteProject(id);
+    return json({ id, deleted: true, ...removed });
+  } catch (e) {
+    if (errorCode(e) === "NOT_FOUND") return notFound();
+    throw e;
+  }
+}

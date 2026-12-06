@@ -22,6 +22,8 @@ beforeAll(async () => {
     supervisors: (await import("@/app/api/supervisors/route")).POST as unknown as H,
     projects: (await import("@/app/api/projects/route")).POST as unknown as H,
     patch: (await import("@/app/api/projects/[id]/route")).PATCH as unknown as H,
+    delProject: (await import("@/app/api/projects/[id]/route")).DELETE as unknown as H,
+    delSupervisor: (await import("@/app/api/supervisors/[id]/route")).DELETE as unknown as H,
     amc: (await import("@/app/api/projects/[id]/amc/route")).PUT as unknown as H,
     visits: (await import("@/app/api/projects/[id]/amc/visits/route")).POST as unknown as H,
     pilot: (await import("@/app/api/projects/[id]/pilot/route")).PUT as unknown as H,
@@ -233,5 +235,39 @@ describe("inspiration feed: selection, photo route and interests", () => {
     expect((await call("interests", post({ token: MEHTA, showcaseId: "nope" }))).status).toBe(404);
     const own = (await getStore().listCheckins("p-verma")).flatMap((c) => c.showcase ?? [])[0];
     expect((await call("interests", post({ token: "demo-client-verma", showcaseId: own.id }))).status).toBe(404); // not their own site
+  });
+});
+
+describe("deleting test data (owner only)", () => {
+  const proj = { name: "TEST1", clientName: "Test", address: "x road", locality: "y", startDate: "2026-07-01", homeType: "2BHK" };
+
+  it("deletes a project only for the owner and only with its name typed back", async () => {
+    const r = await call("projects", post({ token: OWNER, ...proj, newSupervisorName: "Test" }));
+    const made = await body(r);
+    const sup = (await getStore().getSupervisorByToken(made.supervisorToken))!;
+    const id = made.id;
+    for (const [token, status] of [[undefined, 401], [SUP, 403], [made.clientToken, 403], [made.supervisorToken, 403]] as const) {
+      expect((await call("delProject", post({ token, confirm: "TEST1" }, "DELETE"), { id })).status, String(token)).toBe(status);
+    }
+    expect((await call("delProject", post({ token: OWNER }, "DELETE"), { id })).status).toBe(400);
+    expect((await call("delProject", post({ token: OWNER, confirm: "TEST2" }, "DELETE"), { id })).status).toBe(400);
+    expect(await getStore().getProject(id)).not.toBeNull();
+    expect((await call("delProject", post({ token: OWNER, confirm: "TEST1" }, "DELETE"), { id: "ghost" })).status).toBe(404);
+
+    // the supervisor cannot be removed while the project exists
+    expect((await call("delSupervisor", post({ token: OWNER }, "DELETE"), { id: sup.id })).status).toBe(409);
+
+    const ok = await call("delProject", post({ token: OWNER, confirm: " test1 " }, "DELETE"), { id });
+    expect(ok.status).toBe(200);
+    expect(await body(ok)).toMatchObject({ id, deleted: true, checkins: 0, photos: 0 });
+    expect(await getStore().getProject(id)).toBeNull();
+    expect(await getStore().getProjectByClientToken(made.clientToken)).toBeNull();
+    expect((await call("delProject", post({ token: OWNER, confirm: "TEST1" }, "DELETE"), { id })).status).toBe(404);
+
+    // now the supervisor can go, owner only
+    expect((await call("delSupervisor", post({ token: made.supervisorToken }, "DELETE"), { id: sup.id })).status).toBe(403);
+    expect((await call("delSupervisor", post({ token: OWNER }, "DELETE"), { id: sup.id })).status).toBe(200);
+    expect(await getStore().getSupervisorByToken(made.supervisorToken)).toBeNull();
+    expect((await call("delSupervisor", post({ token: OWNER }, "DELETE"), { id: sup.id })).status).toBe(404);
   });
 });

@@ -13,16 +13,18 @@ import { getStore } from "@/lib/store";
 
 export const metadata = { title: "Dashboard" };
 
-export default function Page({ params }: PageProps<"/a/[token]">) {
+export default function Page({ params, searchParams }: PageProps<"/a/[token]">) {
   return (
     <Suspense fallback={<Loading />}>
-      <Dashboard params={params} />
+      <Dashboard params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Dashboard({ params }: Pick<PageProps<"/a/[token]">, "params">) {
+async function Dashboard({ params, searchParams }: Pick<PageProps<"/a/[token]">, "params" | "searchParams">) {
   const { token } = await params;
+  const deletedParam = (await searchParams).deleted;
+  const deleted = typeof deletedParam === "string" ? deletedParam.slice(0, 80) : "";
   await connection();
   const store = getStore();
   const who = await resolveToken(store, token);
@@ -68,6 +70,7 @@ async function Dashboard({ params }: Pick<PageProps<"/a/[token]">, "params">) {
           <Link href={`/a/${token}/new`} className="btn primary" data-testid="new-project">+ New project</Link>
         </div>
       </div>
+      {deleted && <div className="banner ok" role="status" data-testid="deleted-banner"><strong>{deleted}</strong> was deleted, with its updates and photos.</div>}
       <div className="kpis">
         <Kpi value={active.length} label="Active sites" testId="kpi-active" />
         <Kpi value={awaiting} label="Awaiting approval" tone={awaiting ? "warn" : undefined} testId="kpi-awaiting" />

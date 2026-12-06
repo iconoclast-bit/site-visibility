@@ -17,6 +17,11 @@ export interface PhotoBlob {
   bytes: Uint8Array;
 }
 
+export interface DeletedProject {
+  checkins: number;
+  photos: number;
+}
+
 export interface ShowcaseSelection {
   photos: ShowcasePhoto[];
   caption: string;
@@ -36,11 +41,20 @@ export interface Store {
   createProject(project: Project): Promise<Project>;
   /** Read-modify-write under a lock. NOT_FOUND if missing. */
   updateProject(id: string, mutate: (p: Project) => void): Promise<Project>;
+  /**
+   * Hard delete, in one transaction: the project, its check-ins, its photos, the interests its
+   * client registered, and its id on the supervisor. Its client link stops working at once.
+   * Interests OTHER clients showed in its feed photos are kept (the dashboard shows them as
+   * "no longer on the feed"), since they are leads. NOT_FOUND if missing.
+   */
+  deleteProject(id: string): Promise<DeletedProject>;
 
   listSupervisors(): Promise<Supervisor[]>;
   getSupervisor(id: string): Promise<Supervisor | null>;
   getSupervisorByToken(token: string): Promise<Supervisor | null>;
   createSupervisor(supervisor: Supervisor): Promise<Supervisor>;
+  /** Removes the supervisor (their link stops working). NOT_FOUND, or CONFLICT while they still have projects. */
+  deleteSupervisor(id: string): Promise<void>;
 
   listCheckins(projectId?: string): Promise<Checkin[]>;
   getCheckin(id: string): Promise<Checkin | null>;

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { AmcEditor, type AmcForm, type AmcSummary } from "@/components/AmcEditor";
 import { ApprovalCard, type ApprovalItem } from "@/components/ApprovalCard";
+import { DeleteProject } from "@/components/DeleteProject";
 import { PublishedFeedEditor } from "@/components/FeedPicker";
 import { PhotoGrid } from "@/components/PhotoGrid";
 import { ProjectSettings } from "@/components/ProjectSettings";
@@ -157,6 +158,7 @@ async function ProjectPage({ params }: Pick<PageProps<"/a/[token]/[projectId]">,
           <AmcEditor token={token} projectId={project.id} today={today} form={amcForm} summary={amcSummary} />
           <ProjectSettings token={token} projectId={project.id} initial={{ showcase: project.showcase, homeType: project.homeType, style: project.style ?? "", clientPhone: project.clientPhone ?? "" }} />
           <ShareBox clientPath={`/c/${project.clientToken}`} supervisorPath={`/s/${supervisor?.token ?? ""}`} firstName={project.clientName.split(" ")[0]} projectName={project.name} phone={project.clientPhone} />
+          <DeleteProject token={token} projectId={project.id} projectName={project.name} counts={{ checkins: checkins.length, published: published.length, photos: checkins.reduce((n, c) => n + c.photos.length, 0) }} />
         </div>
       </div>
 

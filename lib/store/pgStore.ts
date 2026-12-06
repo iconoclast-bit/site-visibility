@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { initialData } from "../bootstrap";
 import type { Checkin, Interest, Project, Studio, Supervisor } from "../types";
-import { ConflictError, NotFoundError, type PhotoBlob, type ShowcaseSelection, type Store } from "./types";
+import { ConflictError, NotFoundError, type DeletedProject, type PhotoBlob, type ShowcaseSelection, type Store } from "./types";
 
 export interface Sql {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
@@ -186,6 +186,35 @@ export class PgStore implements Store {
       mutate(p);
       await q.query("UPDATE projects SET data = $2::jsonb, client_token = $3 WHERE id = $1", [id, json(p), p.clientToken]);
       return p;
+    });
+  }
+
+  async deleteProject(id: string): Promise<DeletedProject> {
+    const db = await this.q();
+    return db.tx(async (q) => {
+      const p = rowsOf<Project>(await q.query("SELECT data FROM projects WHERE id = $1 FOR UPDATE", [id]))[0];
+      if (!p) throw new NotFoundError("project not found");
+      const checkins = (await q.query("DELETE FROM checkins WHERE project_id = $1 RETURNING id", [id])).rows.length;
+      const photos = (await q.query("DELETE FROM photos WHERE project_id = $1 RETURNING file_name", [id])).rows.length;
+      await q.query("DELETE FROM interests WHERE project_id = $1", [id]);
+      const sups = rowsOf<Supervisor>(await q.query("SELECT data FROM supervisors WHERE data->'projectIds' ? $1 FOR UPDATE", [id]));
+      for (const s of sups) {
+        s.projectIds = s.projectIds.filter((x) => x !== id);
+        await q.query("UPDATE supervisors SET data = $2::jsonb WHERE id = $1", [s.id, json(s)]);
+      }
+      await q.query("DELETE FROM projects WHERE id = $1", [id]);
+      return { checkins, photos };
+    });
+  }
+
+  async deleteSupervisor(id: string): Promise<void> {
+    const db = await this.q();
+    await db.tx(async (q) => {
+      const s = (await q.query("SELECT id FROM supervisors WHERE id = $1 FOR UPDATE", [id])).rows[0];
+      if (!s) throw new NotFoundError("supervisor not found");
+      const busy = await q.query("SELECT 1 FROM projects WHERE data->>'supervisorId' = $1 LIMIT 1", [id]);
+      if (busy.rows.length) throw new ConflictError("supervisor still has projects");
+      await q.query("DELETE FROM supervisors WHERE id = $1", [id]);
     });
   }
 
