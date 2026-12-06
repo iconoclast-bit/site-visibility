@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { initialData } from "../bootstrap";
 import type { Checkin, DB, Interest, Project, Studio, Supervisor } from "../types";
-import { ConflictError, NotFoundError, type DeletedProject, type PhotoBlob, type ShowcaseSelection, type Store } from "./types";
+import { ConflictError, NotFoundError, type DeletedProject, type PhotoBlob, type ShowcaseSelection, type Store, STUDIO_PHOTOS } from "./types";
 
 type G = typeof globalThis & { __svLocks?: Map<string, Promise<unknown>>; __svInit?: Map<string, Promise<void>> };
 const g = globalThis as G;
@@ -96,6 +96,22 @@ export class JsonStore implements Store {
 
   async getStudio(): Promise<Studio> {
     return (await this.readDb()).studio;
+  }
+  async updateStudio(mutate: (s: Studio) => void): Promise<Studio> {
+    return this.mutate((db) => {
+      mutate(db.studio);
+      return db.studio;
+    });
+  }
+  async saveStudioPhoto(fileName: string, bytes: Uint8Array): Promise<void> {
+    if (!SAFE_NAME.test(fileName) || fileName.includes("..")) throw new Error("unsafe file name");
+    const dir = path.join(this.photosDir, STUDIO_PHOTOS);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, fileName), bytes);
+  }
+  async deleteStudioPhoto(fileName: string): Promise<void> {
+    if (!SAFE_NAME.test(fileName) || fileName.includes("..")) return;
+    await fs.rm(path.join(this.photosDir, STUDIO_PHOTOS, fileName), { force: true });
   }
   async listProjects(): Promise<Project[]> {
     return (await this.readDb()).projects;

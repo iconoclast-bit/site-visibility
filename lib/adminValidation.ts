@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { addDays, isISODate } from "./dates";
 import { DEFAULT_STAGES } from "./stages";
-import type { Amc, Checkin, ISODate, PilotSetup, Project, ShowcasePhoto, Supervisor } from "./types";
+import { OFFER_KINDS, type Amc, type Checkin, type ISODate, type OfferKind, type PilotSetup, type Project, type ShowcasePhoto, type StudioOffer, type Supervisor } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; errors: string[] };
 const fail = <T>(errors: string[]): Result<T> => ({ ok: false, errors });
@@ -186,4 +186,32 @@ export function validateShowcase(body: unknown, checkin: Pick<Checkin, "photos" 
     photos.push({ id: prev?.id ?? newId("s"), fileName: n as string, stageId: meta.stageId });
   }
   return errors.length ? fail(errors) : { ok: true, value: { photos, caption } };
+}
+
+// ---------- studio collection (offers) and testimonials ------------------------------
+
+export const MAX_OFFERS = 40;
+export const MAX_TESTIMONIALS = 30;
+
+/** Text fields of an offer. The photo is handled by the route (sniffed, stripped, never SVG). */
+export function validateOffer(body: Record<string, unknown>): Result<Pick<StudioOffer, "kind" | "title" | "blurb" | "price">> {
+  const errors: string[] = [];
+  const kind = str(body.kind) as OfferKind;
+  if (!OFFER_KINDS.includes(kind)) errors.push("Pick a type: furniture, decor, service or AMC plan");
+  const title = text(errors, "Title", body.title, 2, 60);
+  const blurb = text(errors, "Description", body.blurb, 0, 240, true);
+  const price = text(errors, "Price", body.price, 0, 40, true);
+  if (errors.length) return fail(errors);
+  return { ok: true, value: { kind, title, blurb, price: price || undefined } };
+}
+
+export function validateTestimonial(body: unknown, projects: Pick<Project, "id" | "showcase">[]): Result<{ projectId: string; quote: string }> {
+  if (!obj(body)) return fail(["Send JSON"]);
+  const errors: string[] = [];
+  const projectId = str(body.projectId);
+  const p = projects.find((x) => x.id === projectId);
+  if (!p) errors.push("Pick the project this quote is from");
+  else if (!p.showcase) errors.push("That client has not given consent to be featured. Turn on showcase consent for the project first.");
+  const quote = text(errors, "Quote", body.quote, 10, 400);
+  return errors.length ? fail(errors) : { ok: true, value: { projectId, quote } };
 }

@@ -150,6 +150,20 @@ describe.each(makers)("Store contract: %s", (_name, make) => {
     await rejects(store.deleteProject("p-del"), "NOT_FOUND");
   });
 
+  it("updates the studio document and stores studio photos apart from projects", async () => {
+    const before = await store.getStudio();
+    const after = await store.updateStudio((s) => {
+      s.offers = [...(s.offers ?? []), { id: "o-test", kind: "furniture", title: "Oak bench", blurb: "Solid oak", active: true, createdAt: "2026-06-15T08:00:00.000Z", photo: "o-test.jpg" }];
+    });
+    expect(after.ownerToken).toBe(before.ownerToken);
+    expect((await store.getStudio()).offers?.find((o) => o.id === "o-test")?.title).toBe("Oak bench");
+    await store.saveStudioPhoto("o-test.jpg", photo("o-test.jpg").bytes);
+    expect(Array.from((await store.readPhoto("studio", "o-test.jpg")) ?? [])).toEqual(Array.from(photo("o-test.jpg").bytes));
+    await store.deleteStudioPhoto("o-test.jpg");
+    expect(await store.readPhoto("studio", "o-test.jpg")).toBeNull();
+    await store.updateStudio((s) => { s.offers = (s.offers ?? []).filter((o) => o.id !== "o-test"); });
+  });
+
   it("deletes a supervisor only once they have no projects", async () => {
     await rejects(store.deleteSupervisor("sup-ravi"), "CONFLICT"); // still runs demo projects
     await store.deleteSupervisor("sup-del");

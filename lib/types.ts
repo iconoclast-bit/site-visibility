@@ -64,6 +64,31 @@ export interface Studio {
   name: string;
   ownerToken: string;
   phone?: string; // WhatsApp number (digits with country code) used for client renewal / enquiry links
+  offers?: StudioOffer[]; // the studio collection: furniture, decor, services, AMC plans (owner-curated, shown to every client)
+  testimonials?: Testimonial[]; // owner-entered quotes; shown anonymised and only while that project has showcase consent
+}
+
+export type OfferKind = "furniture" | "decor" | "service" | "amc";
+export const OFFER_KINDS: OfferKind[] = ["furniture", "decor", "service", "amc"];
+
+/** Something the studio sells. Everything here is written by the owner and shown to clients as is. */
+export interface StudioOffer {
+  id: string;
+  kind: OfferKind;
+  title: string; // "Walnut dining set"
+  blurb: string; // one or two lines
+  price?: string; // free text the owner writes ("From ₹45,000"); never computed
+  photo?: string; // file name in the "studio" photo namespace
+  active: boolean; // hidden from clients when false
+  createdAt: string;
+}
+
+/** A client's words about the studio. Shown with the home label only (never a name), and only while the project has showcase consent. */
+export interface Testimonial {
+  id: string;
+  projectId: string; // INTERNAL: whose words (never sent to clients)
+  quote: string;
+  createdAt: string;
 }
 
 export interface StageUpdate {

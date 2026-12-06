@@ -56,7 +56,8 @@ function freePort(): Promise<number> {
 }
 
 interface Row { id: string; projectId: string; review: string; location: unknown; photos: { fileName: string; width: number; height: number }[]; note: string; clientMessage?: string; showcase?: { id: string; fileName: string }[]; showcaseCaption?: string }
-interface Backing { checkins(): Promise<Row[]>; photo(projectId: string, fileName: string): Promise<Buffer | null>; tmpFiles(): string[]; close(): Promise<void> }
+interface StudioRow { offers?: { id: string; title: string; photo?: string }[] }
+interface Backing { checkins(): Promise<Row[]>; studio(): Promise<StudioRow>; photo(projectId: string, fileName: string): Promise<Buffer | null>; tmpFiles(): string[]; close(): Promise<void> }
 interface Server { base: string; backing: Backing; stop: () => Promise<void> }
 
 async function startServer(backend: Backend, env: Record<string, string | undefined> = {}): Promise<Server> {
@@ -95,12 +96,14 @@ async function startServer(backend: Backend, env: Record<string, string | undefi
   const backing: Backing = pool
     ? {
         checkins: async () => (await pool!.query("SELECT data FROM checkins ORDER BY seq")).rows.map((r) => r.data as Row),
+        studio: async () => (await pool!.query("SELECT data FROM studio WHERE id = 1")).rows[0].data as StudioRow,
         photo: async (projectId, fileName) => { const r = await pool!.query("SELECT bytes FROM photos WHERE project_id = $1 AND file_name = $2", [projectId, fileName]); return r.rows[0] ? Buffer.from(r.rows[0].bytes) : null; },
         tmpFiles: () => [],
         close: async () => { await pool!.end(); },
       }
     : {
         checkins: async () => (JSON.parse(fs.readFileSync(path.join(dataDir, "db.json"), "utf8")) as { checkins: Row[] }).checkins,
+        studio: async () => (JSON.parse(fs.readFileSync(path.join(dataDir, "db.json"), "utf8")) as { studio: StudioRow }).studio,
         photo: async (projectId, fileName) => { const f = path.join(dataDir, "photos", projectId, fileName); return fs.existsSync(f) ? fs.readFileSync(f) : null; },
         tmpFiles: () => fs.readdirSync(dataDir).filter((f) => f.endsWith(".tmp")),
         close: async () => undefined,
@@ -801,6 +804,93 @@ async function suite(browser: Browser, backend: Backend, exifJpeg: Buffer) {
     await again.ctx.close();
   });
 
+  console.log("\nStudio showcase: collection, AMC plans, quotes, community");
+  const jsonPost = (url: string, token: string | undefined, body: object, method = "POST") => fetch(base + url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify({ token, ...body }) });
+  await step("owner adds a collection item with a photo; clients see it, ask about it, and the lead reaches the owner", async () => {
+    const owner = await newPage(browser, "showcase-owner", desktopOpts);
+    await owner.page.goto(`${base}/a/${OWNER}`);
+    await owner.page.click('[data-testid="showcase-link"]');
+    await owner.page.waitForSelector('[data-testid="offers-admin"]');
+    const before = await owner.page.locator('[data-testid="offer-row"]').count();
+    await owner.page.selectOption('[data-testid="offer-kind"]', "decor");
+    await owner.page.fill('[data-testid="offer-title"]', "Handloom rug E2E");
+    await owner.page.fill('[data-testid="offer-blurb"]', "Hand-knotted wool, made in Jaipur.");
+    await owner.page.fill('[data-testid="offer-price"]', "From ₹18,000");
+    await owner.page.setInputFiles('[data-testid="offer-photo"]', { name: "rug.jpg", mimeType: "image/jpeg", buffer: exifJpeg });
+    await owner.page.click('[data-testid="offer-add"]');
+    await owner.page.waitForFunction((n) => document.querySelectorAll('[data-testid="offer-row"]').length === n + 1, before, { timeout: 20_000 });
+    await assertImagesLoaded(owner.page, "showcase admin");
+
+    const studio = await backing.studio();
+    const offer = studio.offers!.find((o) => o.title === "Handloom rug E2E")!;
+    assert.ok(offer && offer.photo && /\.jpg$/.test(offer.photo), "photo stored as JPEG");
+    assert.ok(!jpegHasMetadata(new Uint8Array((await backing.photo("studio", offer.photo!))!)), "no EXIF on the stored studio photo");
+    assert.equal((await fetch(`${base}/api/offers/${offer.id}?t=${SUP}`)).status, 404, "supervisors cannot load studio photos");
+    assert.equal((await fetch(`${base}/api/offers/${offer.id}`)).status, 404, "no token, no photo");
+    assert.equal((await fetch(`${base}/api/offers/${offer.id}?t=${CLIENT("mehta")}`)).status, 200);
+    for (const [url, method, body] of [["/api/studio/offers/" + offer.id, "DELETE", {}], ["/api/studio/offers/" + offer.id, "PATCH", { active: false }], ["/api/studio/testimonials", "POST", { projectId: "p-verma", quote: "Fake quote from a client" }]] as const) {
+      assert.equal((await jsonPost(url, CLIENT("mehta"), body, method)).status, 403, `${url} as client`);
+      assert.equal((await jsonPost(url, SUP, body, method)).status, 403, `${url} as supervisor`);
+    }
+
+    const c = await newPage(browser, "showcase-client", phoneOpts());
+    await c.page.goto(`${base}/c/${CLIENT("sharma")}`);
+    await c.page.waitForSelector('[data-testid="collection"]');
+    const card = c.page.locator('[data-testid="offer"]', { hasText: "Handloom rug E2E" });
+    await card.waitFor();
+    assert.match((await card.textContent()) ?? "", /From ₹18,000/);
+    await card.scrollIntoViewIfNeeded();
+    await card.locator('[data-testid="offer-interest"]').click();
+    await card.locator('[data-testid="offer-sent"]').waitFor();
+    await c.page.reload();
+    await c.page.locator('[data-testid="offer"]', { hasText: "Handloom rug E2E" }).locator('[data-testid="offer-sent"]').waitFor();
+    await assertImagesLoaded(c.page, "client collection");
+    await assertNoHScroll(c.page, "client collection");
+    await assertTapTargets(c.page, "client collection", '[data-testid="collection"] button:visible, [data-testid="community"] .btn:visible');
+    await c.page.screenshot({ path: path.join(SHOTS, `${backend}-phone-client-collection.png`), fullPage: true });
+    await c.ctx.close();
+
+    await owner.page.goto(`${base}/a/${OWNER}`);
+    await owner.page.locator('[data-testid="interest-row"]').first().waitFor();
+    assert.ok((await owner.page.locator('[data-testid="interest-row"]').allTextContents()).some((t) => /Priya Sharma \(Sharma 3BHK\) asked about Handloom rug E2E/.test(t)), "owner sees the collection lead");
+
+    // Hiding an item takes it off every client page and its photo stops loading for clients.
+    await owner.page.goto(`${base}/a/${OWNER}/showcase`);
+    await owner.page.locator('[data-testid="offer-row"]', { hasText: "Handloom rug E2E" }).locator('[data-testid="offer-toggle"]').click();
+    await owner.page.locator('[data-testid="offer-row"]', { hasText: "Handloom rug E2E" }).locator(".badge.warn").waitFor();
+    assert.ok(!(await (await fetch(`${base}/c/${CLIENT("sharma")}`)).text()).includes("Handloom rug E2E"), "hidden item is gone for clients");
+    assert.equal((await fetch(`${base}/api/offers/${offer.id}?t=${CLIENT("mehta")}`)).status, 404, "hidden item photo is 404 for clients");
+    assert.equal((await jsonPost("/api/interests", CLIENT("mehta"), { offerId: offer.id })).status, 404, "cannot ask about a hidden item");
+    await owner.ctx.close();
+  });
+
+  await step("client quotes: consent required, anonymised for clients, gone when consent is withdrawn", async () => {
+    assert.equal((await jsonPost("/api/studio/testimonials", OWNER, { projectId: "p-mehta", quote: "Rohan says the team was great" })).status, 400, "no consent, no quote");
+    const ok = await jsonPost("/api/studio/testimonials", OWNER, { projectId: "p-sharma", quote: "We loved how the false ceiling details turned out." });
+    assert.equal(ok.status, 201);
+    const page = async (slug: string) => (await (await fetch(`${base}/c/${CLIENT(slug)}`)).text());
+    const verma = await page("verma");
+    assert.ok(verma.includes("loved how the false ceiling details"), "other clients see the quote");
+    assert.ok(verma.includes("A 3BHK · Contemporary family"), "with the home label only");
+    assert.ok(!(await page("sharma")).includes("loved how the false ceiling details"), "never on the quoted client's own page");
+    assert.equal((await jsonPost("/api/projects/p-sharma", OWNER, { showcase: false }, "PATCH")).status, 200);
+    assert.ok(!(await page("verma")).includes("loved how the false ceiling details"), "consent withdrawn: quote gone at once");
+    assert.equal((await jsonPost("/api/projects/p-sharma", OWNER, { showcase: true }, "PATCH")).status, 200);
+  });
+
+  await step("AMC plans are offered only to clients without an AMC; community numbers are counts", async () => {
+    const { ctx, page } = await newPage(browser, "amc-offer", phoneOpts());
+    await page.goto(`${base}/c/${CLIENT("verma")}`);
+    await page.waitForSelector('[data-testid="community"]');
+    const hasOwn = await page.locator('[data-testid="amc-card"]').count();
+    assert.equal(await page.locator('[data-testid="amc-plans"]').count(), hasOwn ? 0 : 1, "plans only without an AMC");
+    if (!hasOwn) assert.ok((await page.locator('[data-testid="amc-plans"] [data-testid="offer"]').count()) >= 1);
+    assert.match((await page.textContent('[data-testid="stat-delivered"]')) ?? "", /^\d+$/);
+    const refer = await page.getAttribute('[data-testid="refer"]', "href");
+    assert.ok(refer && !refer.includes(CLIENT("verma")), "the referral never carries the client's own link");
+    await ctx.close();
+  });
+
   console.log("\nPhotos stay under the host's request limit");
   await step("eight big photos are shrunk to fit one request under 4.5 MB, and all are stored", async () => {
     const noisy = await Promise.all([0, 1, 2, 3, 4, 5].map(() => makeNoisyJpeg(browser, 2000, 1333)));
@@ -903,7 +993,7 @@ async function suite(browser: Browser, backend: Backend, exifJpeg: Buffer) {
     console.log("\nLayout at real viewports (no horizontal scroll, no broken images, screenshots)");
     const viewsFor = (): [string, string][] => [
       ["hub", "/"], ["sup-list", `/s/${SUP}`], ["sup-checkin", `/s/${SUP}/p-sharma`],
-      ["owner-dash", `/a/${OWNER}`], ["owner-new", `/a/${OWNER}/new`], ["owner-pilot", `/a/${OWNER}/pilot`], ["owner-project", `/a/${OWNER}/p-sharma`], ["owner-project-kapoor", `/a/${OWNER}/p-kapoor`],
+      ["owner-dash", `/a/${OWNER}`], ["owner-new", `/a/${OWNER}/new`], ["owner-pilot", `/a/${OWNER}/pilot`], ["owner-showcase", `/a/${OWNER}/showcase`], ["owner-project", `/a/${OWNER}/p-sharma`], ["owner-project-kapoor", `/a/${OWNER}/p-kapoor`],
       ["client-sharma", `/c/${CLIENT("sharma")}`], ["client-mehta", `/c/${CLIENT("mehta")}`], ["client-kapoor", `/c/${CLIENT("kapoor")}`],
     ];
     for (const [label, vp, mobile] of [["320", { width: 320, height: 568 }, true], ["phone", PHONE, true], ["tablet", { width: 768, height: 1024 }, false], ["desktop", DESKTOP, false]] as const) {

@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { initialData } from "../bootstrap";
 import type { Checkin, Interest, Project, Studio, Supervisor } from "../types";
-import { ConflictError, NotFoundError, type DeletedProject, type PhotoBlob, type ShowcaseSelection, type Store } from "./types";
+import { ConflictError, NotFoundError, type DeletedProject, type PhotoBlob, type ShowcaseSelection, type Store, STUDIO_PHOTOS } from "./types";
 
 export interface Sql {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
@@ -105,6 +105,25 @@ export class PgStore implements Store {
   async getStudio(): Promise<Studio> {
     const r = await (await this.q()).query("SELECT data FROM studio WHERE id = 1");
     return r.rows[0].data as Studio;
+  }
+  async updateStudio(mutate: (s: Studio) => void): Promise<Studio> {
+    const db = await this.q();
+    return db.tx(async (q) => {
+      const s = (await q.query("SELECT data FROM studio WHERE id = 1 FOR UPDATE")).rows[0].data as Studio;
+      mutate(s);
+      await q.query("UPDATE studio SET data = $1::jsonb WHERE id = 1", [json(s)]);
+      return s;
+    });
+  }
+  async saveStudioPhoto(fileName: string, bytes: Uint8Array): Promise<void> {
+    if (!SAFE_NAME.test(fileName) || fileName.includes("..")) throw new Error("unsafe file name");
+    await (await this.q()).query(
+      "INSERT INTO photos (project_id, file_name, bytes) VALUES ($1, $2, $3) ON CONFLICT (project_id, file_name) DO UPDATE SET bytes = EXCLUDED.bytes",
+      [STUDIO_PHOTOS, fileName, Buffer.from(bytes)],
+    );
+  }
+  async deleteStudioPhoto(fileName: string): Promise<void> {
+    await (await this.q()).query("DELETE FROM photos WHERE project_id = $1 AND file_name = $2", [STUDIO_PHOTOS, fileName]);
   }
   async listProjects(): Promise<Project[]> {
     return rowsOf<Project>(await (await this.q()).query("SELECT data FROM projects ORDER BY seq"));

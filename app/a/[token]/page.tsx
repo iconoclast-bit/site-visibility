@@ -9,6 +9,7 @@ import { fmtDate, istDateOf, plural, todayIST } from "@/lib/dates";
 import { slipPhrase } from "@/lib/draft";
 import { findShowcase, homeLabel } from "@/lib/feed";
 import { computeSchedule, urgencyScore } from "@/lib/schedule";
+import { isOfferInterest, OFFER_INTEREST_PREFIX, offerPhotoUrl } from "@/lib/showcase";
 import { getStore } from "@/lib/store";
 
 export const metadata = { title: "Dashboard" };
@@ -49,13 +50,22 @@ async function Dashboard({ params, searchParams }: Pick<PageProps<"/a/[token]">,
   // Design interests: clients who tapped "I'd like something like this" on the inspiration feed.
   const interestRows = [...interests].reverse().slice(0, 12).map((i) => {
     const asker = projects.find((p) => p.id === i.projectId);
+    const who = asker ? `${asker.clientName} (${asker.name})` : "A client";
+    const when = fmtDate(istDateOf(i.createdAt));
+    if (isOfferInterest(i.showcaseId)) {
+      const offer = (studio.offers ?? []).find((o) => o.id === i.showcaseId.slice(OFFER_INTEREST_PREFIX.length));
+      return {
+        id: i.id, who, when, verb: "asked about",
+        label: offer ? offer.title : "an item that was removed from the collection",
+        photo: offer?.photo ? offerPhotoUrl(offer.id, token) : null,
+        reply: asker ? `https://wa.me/${asker.clientPhone ?? ""}?text=${encodeURIComponent(`Hi ${asker.clientName.split(" ")[0]}, thanks for your interest in ${offer ? offer.title : "our collection"}. Here are the details:`)}` : null,
+      };
+    }
     const hit = findShowcase(i.showcaseId, projects, checkins);
     return {
-      id: i.id,
-      who: asker ? `${asker.clientName} (${asker.name})` : "A client",
+      id: i.id, who, when, verb: "liked",
       label: hit ? homeLabel(hit.project) : "a look that is no longer on the feed",
       photo: hit ? `/api/feed/${i.showcaseId}?t=${token}` : null,
-      when: fmtDate(istDateOf(i.createdAt)),
       reply: asker ? `https://wa.me/${asker.clientPhone ?? ""}?text=${encodeURIComponent(`Hi ${asker.clientName.split(" ")[0]}, thanks for liking this design. Let's plan something similar for your home.`)}` : null,
     };
   });
@@ -66,6 +76,7 @@ async function Dashboard({ params, searchParams }: Pick<PageProps<"/a/[token]">,
       <div className="row between">
         <h1 style={{ margin: 0 }}>Your projects</h1>
         <div className="row">
+          <Link href={`/a/${token}/showcase`} className="btn" data-testid="showcase-link">Studio showcase</Link>
           <Link href={`/a/${token}/pilot`} className="btn" data-testid="pilot-link">Pilot gate</Link>
           <Link href={`/a/${token}/new`} className="btn primary" data-testid="new-project">+ New project</Link>
         </div>
@@ -100,13 +111,13 @@ async function Dashboard({ params, searchParams }: Pick<PageProps<"/a/[token]">,
 
       <div className="split stack">
         <section className="card" aria-labelledby="int-h" data-testid="interests">
-          <h2 id="int-h">Design interests {interests.length ? `(${interests.length})` : ""}</h2>
-          <p className="muted small">Clients who tapped &ldquo;I&apos;d like something like this&rdquo; on the inspiration feed. A warm lead.</p>
+          <h2 id="int-h">Leads {interests.length ? `(${interests.length})` : ""}</h2>
+          <p className="muted small">Clients who liked a design on the inspiration feed or asked about something in your studio collection. Warm leads.</p>
           {interestRows.length === 0 && <p className="muted small" data-testid="no-interests">None yet.</p>}
           {interestRows.map((r) => (
             <div className="interest" key={r.id} data-testid="interest-row">
               {r.photo ? <img src={r.photo} alt={r.label} /> : <span className="thumb" style={{ width: 64, height: 64, marginRight: 12 }} />}
-              <div className="grow small"><div><span className="strong">{r.who}</span> liked <span className="strong">{r.label}</span></div><div className="muted">{r.when}</div></div>
+              <div className="grow small"><div><span className="strong">{r.who}</span> {r.verb} <span className="strong">{r.label}</span></div><div className="muted">{r.when}</div></div>
               {r.reply && <a className="btn small" href={r.reply} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
             </div>
           ))}

@@ -12,6 +12,9 @@ export function errorCode(e: unknown): string | undefined {
   return typeof e === "object" && e !== null && "code" in e ? String((e as { code: unknown }).code) : undefined;
 }
 
+/** Photo namespace for studio-owned pictures (offers). Not a project id: project ids start with "p-" or are seeded slugs. */
+export const STUDIO_PHOTOS = "studio";
+
 export interface PhotoBlob {
   fileName: string;
   bytes: Uint8Array;
@@ -33,6 +36,11 @@ export interface ShowcaseSelection {
  */
 export interface Store {
   getStudio(): Promise<Studio>;
+  /** Read-modify-write of the studio document (offers, testimonials) under a lock. */
+  updateStudio(mutate: (s: Studio) => void): Promise<Studio>;
+  /** Studio photos (offer pictures) live in the photo store under the STUDIO_PHOTOS namespace. */
+  saveStudioPhoto(fileName: string, bytes: Uint8Array): Promise<void>;
+  deleteStudioPhoto(fileName: string): Promise<void>;
 
   listProjects(): Promise<Project[]>;
   getProject(id: string): Promise<Project | null>;
